@@ -75,7 +75,7 @@ export function makeResults(
 ): ResultsFile {
   return {
     schema: RESULTS_SCHEMA_VERSION,
-    tool: { name: 'errorbar', version: 'test' },
+    tool: { name: 'evalfence', version: 'test' },
     created_at: '2026-10-26T12:00:00.000Z',
     git,
     gate: { ...DEFAULT_GATE, bootstrap: 2000, ...gate },
@@ -96,7 +96,7 @@ export function flatCases(
   }));
 }
 
-export function tempDir(prefix = 'errorbar-'): string {
+export function tempDir(prefix = 'evalfence-'): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 

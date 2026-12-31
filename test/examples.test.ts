@@ -9,7 +9,7 @@ const examples = path.resolve(__dirname, '..', 'examples');
 
 describe('the shipped examples', () => {
   it.each(['support-bot', 'rag-python'])('%s has a valid config and dataset', (name) => {
-    const loaded = loadConfig(path.join(examples, name, 'errorbar.yaml'));
+    const loaded = loadConfig(path.join(examples, name, 'evalfence.yaml'));
     for (const suite of loaded.config.suites) {
       const rows = loadDataset(path.join(loaded.dir, suite.dataset as string));
       expect(rows.length).toBeGreaterThanOrEqual(20); // enough for a verdict
@@ -17,7 +17,7 @@ describe('the shipped examples', () => {
   });
 
   it('support-bot runs offline, repeats, and a worse prompt is caught', async () => {
-    const loaded = loadConfig(path.join(examples, 'support-bot', 'errorbar.yaml'));
+    const loaded = loadConfig(path.join(examples, 'support-bot', 'evalfence.yaml'));
     const first = await runConfig({ loaded, env: {} });
     const again = await runConfig({ loaded, env: {} });
 

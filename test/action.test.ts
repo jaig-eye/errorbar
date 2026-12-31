@@ -24,7 +24,7 @@ const run = (id: number, extra: Partial<WorkflowRun> = {}): WorkflowRun => ({
 });
 const artifact = (id: number, extra: Partial<RunArtifact> = {}): RunArtifact => ({
   id,
-  name: 'errorbar-results',
+  name: 'evalfence-results',
   expired: false,
   ...extra,
 });
@@ -50,7 +50,7 @@ const query = {
   repo: 'repo',
   workflowFile: 'evals.yml',
   branch: 'main',
-  artifactName: 'errorbar-results',
+  artifactName: 'evalfence-results',
 };
 
 describe('findBaseline', () => {

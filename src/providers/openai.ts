@@ -9,6 +9,7 @@ interface ChatResponse {
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
+/** OpenAI's Chat Completions API, and every server that speaks it. */
 export function openaiProvider(
   config: ProviderConfig,
   apiKey: string | undefined,

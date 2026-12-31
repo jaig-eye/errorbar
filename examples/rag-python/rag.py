@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A tiny retrieval pipeline that speaks errorbar's command protocol.
+"""A tiny retrieval pipeline that speaks evalfence's command protocol.
 
 Retrieval is BM25 over the text files in docs/. The "answer" is the sentence of the top document
 that shares the most words with the question. No model, no dependencies: it is here to show the

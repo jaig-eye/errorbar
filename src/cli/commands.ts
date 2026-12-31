@@ -1,13 +1,13 @@
-import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Comparison, compare } from '../compare/compare';
 import { loadConfig } from '../config/load';
 import { ConfigError } from '../errors';
 import { detectGit } from '../git';
 import { renderReport } from '../report/markdown';
+import { commonError, isBroken } from '../results/errors';
 import { importFile } from '../results/import';
-import { readResults, writeResults } from '../results/io';
-import { runConfig } from '../runner/run';
+import { readResults, writeOutput, writeResults } from '../results/io';
+import { checkConfig, runConfig } from '../runner/run';
 import { mean } from '../stats/bootstrap';
 import {
   DEFAULT_GATE,
@@ -15,7 +15,8 @@ import {
   RESULTS_SCHEMA_VERSION,
   type ResultsFile,
 } from '../types';
-import { VERSION } from '../version';
+import { didYouMean } from '../util/suggest';
+import { NPX, VERSION } from '../version';
 import { type FlagSpec, numberOption, type ParsedArgs, parseArgs } from './args';
 import { initProject } from './init';
 
@@ -25,49 +26,66 @@ export interface Io {
   err(text: string): void;
 }
 
-const USAGE = `errorbar ${VERSION}: an LLM eval regression gate
+const USAGE = `evalfence ${VERSION}: an LLM eval regression gate
 
 Usage:
-  errorbar run [--config errorbar.yaml] [--out .errorbar/results.json] [--suite NAME]
+  evalfence init [DIR] [--mock]
+      Write a starter config, dataset, prompt and GitHub workflow. --mock needs no API key.
+
+  evalfence check [--config evalfence.yaml] [--suite NAME] [--trials N]
+      Check the config, datasets, prompts and API keys without calling a model.
+
+  evalfence run [--config evalfence.yaml] [--out .evalfence/results.json] [--suite NAME]
                [--trials N] [--baseline base.json]
       Run the suites and write a results file. With --baseline, also compare and set the exit code.
 
-  errorbar compare BASE.json HEAD.json [--format markdown|json] [--out FILE]
+  evalfence compare BASE.json HEAD.json [--format markdown|json] [--out FILE]
                [--max-drop N] [--confidence N] [--min-cases N] [--on-inconclusive warn|fail|pass]
       Compare two results files. Exit code 1 means a regression, 2 means a broken run.
 
-  errorbar import SCORES.jsonl --suite NAME [--out .errorbar/results.json]
+  evalfence import SCORES.jsonl --suite NAME [--out .evalfence/results.json]
       Turn scores from another tool into a results file.
 
-  errorbar init [DIR] [--mock]
-      Write a starter config, dataset, prompt and GitHub workflow.
-
 Exit codes: 0 no regression, 1 regression, 2 error.
-Docs: https://github.com/jaig-eye/errorbar#readme
+Docs: https://github.com/jaig-eye/evalfence#readme
 `;
 
-const DEFAULT_OUT = '.errorbar/results.json';
+const DEFAULT_OUT = '.evalfence/results.json';
 
+/** The flags each command accepts. Anything else is an error, so typos never pass silently. */
 const SPECS: Record<string, FlagSpec> = {
-  run: { values: ['config', 'out', 'suite', 'trials', 'baseline'], switches: ['quiet'] },
+  run: {
+    values: ['config', 'out', 'suite', 'trials', 'baseline'],
+    switches: ['quiet'],
+    positionals: 0,
+  },
+  check: { values: ['config', 'suite', 'trials'], switches: [], positionals: 0 },
   compare: {
     values: ['format', 'out', 'max-drop', 'confidence', 'min-cases', 'on-inconclusive'],
     switches: [],
+    positionals: 2,
   },
-  import: { values: ['suite', 'out'], switches: [] },
-  init: { values: [], switches: ['mock'] },
+  import: { values: ['suite', 'out'], switches: [], positionals: 1 },
+  init: { values: [], switches: ['mock'], positionals: 1 },
 };
+
+// The same limits the config schema puts on these settings.
+const TRIALS = { min: 1, max: 50, integer: true };
+const MAX_DROP = { min: 0, max: 1 };
+const CONFIDENCE = { min: 0.5, max: 1, exclusive: true };
+const MIN_CASES = { min: 2, max: Number.POSITIVE_INFINITY, integer: true };
 
 function exitCodeFor(comparison: Comparison): number {
   if (comparison.overall === 'error') return 2;
   return comparison.overall === 'fail' ? 1 : 0;
 }
 
+/** Gate settings given on the command line, which win over the ones stored in the results. */
 function gateOverrides(parsed: ParsedArgs): Partial<GateSettings> {
   const overrides: Partial<GateSettings> = {};
-  const maxDrop = numberOption(parsed, 'max-drop');
-  const confidence = numberOption(parsed, 'confidence');
-  const minCases = numberOption(parsed, 'min-cases');
+  const maxDrop = numberOption(parsed, 'max-drop', MAX_DROP);
+  const confidence = numberOption(parsed, 'confidence', CONFIDENCE);
+  const minCases = numberOption(parsed, 'min-cases', MIN_CASES);
   const onInconclusive = parsed.values.get('on-inconclusive');
   if (maxDrop !== undefined) overrides.max_drop = maxDrop;
   if (confidence !== undefined) overrides.confidence = confidence;
@@ -91,6 +109,8 @@ function describeScores(results: ResultsFile): string {
         (tokens > 0 ? `, ${tokens} tokens` : '') +
         (suite.errors.errored > 0 ? `, ${suite.errors.errored} errored trials` : ''),
     );
+    const problem = commonError(suite);
+    if (problem) lines.push(`  most common error: ${problem}`);
     for (const name of Object.keys(suite.metrics)) {
       const perCase = suite.cases.flatMap((c) => {
         const scores = c.trials
@@ -104,18 +124,22 @@ function describeScores(results: ResultsFile): string {
   return lines.join('\n');
 }
 
+/** Sends a report to a file when `--out` was given, otherwise to stdout. */
 function emit(text: string, out: string | undefined, io: Io): void {
-  if (out) writeFileSync(out, text);
+  if (out) writeOutput(out, text);
   else io.out(text);
 }
 
 async function runCommand(parsed: ParsedArgs, io: Io): Promise<number> {
-  const loaded = loadConfig(parsed.values.get('config') ?? 'errorbar.yaml');
+  const loaded = loadConfig(parsed.values.get('config') ?? 'evalfence.yaml');
   const quiet = parsed.switches.has('quiet');
+  // Read the baseline first: finding out it is missing after a paid run is too late.
+  const baselinePath = parsed.values.get('baseline');
+  const baseline = baselinePath ? readResults(baselinePath) : undefined;
   const results = await runConfig({
     loaded,
     suite: parsed.values.get('suite'),
-    trials: numberOption(parsed, 'trials'),
+    trials: numberOption(parsed, 'trials', TRIALS),
     git: detectGit(process.env, loaded.dir),
     log: quiet ? undefined : (message) => io.err(`${message}\n`),
   });
@@ -123,19 +147,33 @@ async function runCommand(parsed: ParsedArgs, io: Io): Promise<number> {
   writeResults(out, results);
   io.err(`Wrote ${out}\n`);
 
-  const baselinePath = parsed.values.get('baseline');
-  if (!baselinePath) {
+  if (!baseline) {
     io.out(`${describeScores(results)}\n`);
-    return results.suites.some(
-      (s) =>
-        s.errors.trials > 0 && s.errors.errored / s.errors.trials > results.gate.max_error_rate,
-    )
-      ? 2
-      : 0;
+    return results.suites.some((s) => isBroken(s, results.gate.max_error_rate)) ? 2 : 0;
   }
-  const comparison = compare(readResults(baselinePath), results);
+  const comparison = compare(baseline, results);
   io.out(renderReport(comparison));
   return exitCodeFor(comparison);
+}
+
+/** Finds every setup problem that can be found for free. */
+async function checkCommand(parsed: ParsedArgs, io: Io): Promise<number> {
+  const loaded = loadConfig(parsed.values.get('config') ?? 'evalfence.yaml');
+  const suites = await checkConfig({
+    loaded,
+    suite: parsed.values.get('suite'),
+    trials: numberOption(parsed, 'trials', TRIALS),
+  });
+  const lines = suites.map((s) =>
+    s.kind === 'import'
+      ? `  ${s.name}: ${s.cases} imported cases`
+      : `  ${s.name}: ${s.cases} cases × ${s.trials} trials, about ${s.model_calls} model calls`,
+  );
+  io.out(`${loaded.path} is ready to run.\n${lines.join('\n')}\n`);
+  if (suites.some((s) => s.kind === 'command')) {
+    io.out('Your own command was not started, and calls it makes are not counted.\n');
+  }
+  return 0;
 }
 
 function compareCommand(parsed: ParsedArgs, io: Io): number {
@@ -160,7 +198,7 @@ function importCommand(parsed: ParsedArgs, io: Io): number {
   if (!file || !suite) throw new ConfigError('import needs SCORES.jsonl and --suite NAME');
   const results: ResultsFile = {
     schema: RESULTS_SCHEMA_VERSION,
-    tool: { name: 'errorbar', version: VERSION },
+    tool: { name: 'evalfence', version: VERSION },
     created_at: new Date().toISOString(),
     git: detectGit(process.env, process.cwd()),
     gate: { ...DEFAULT_GATE },
@@ -175,13 +213,17 @@ function importCommand(parsed: ParsedArgs, io: Io): number {
 
 function initCommand(parsed: ParsedArgs, io: Io): number {
   const directory = parsed.positionals[0] ?? '.';
-  const written = initProject({ directory, mock: parsed.switches.has('mock') });
-  io.out(
-    `Created:\n${written.map((f) => `  ${f}`).join('\n')}\n\nNext: add an ANTHROPIC_API_KEY secret, then run \`errorbar run\`.\n`,
-  );
+  const mock = parsed.switches.has('mock');
+  const written = initProject({ directory, mock });
+  const cd = path.resolve(directory) === process.cwd() ? '' : ` in ${directory}`;
+  const next = mock
+    ? `run \`${NPX} run\`${cd}. No API key is needed.`
+    : `set ANTHROPIC_API_KEY, then run \`${NPX} check\`${cd}. On GitHub, add the key as a repository secret.`;
+  io.out(`Created:\n${written.map((f) => `  ${f}`).join('\n')}\n\nNext: ${next}\n`);
   return 0;
 }
 
+/** Runs one command and returns its exit code. Setup problems are thrown as `ConfigError`. */
 export async function main(argv: string[], io: Io): Promise<number> {
   const [command, ...rest] = argv;
   if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -193,11 +235,20 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return 0;
   }
   const spec = SPECS[command];
-  if (!spec) throw new ConfigError(`Unknown command "${command}". Run \`errorbar help\`.`);
+  if (!spec)
+    throw new ConfigError(
+      `Unknown command "${command}".${didYouMean(command, Object.keys(SPECS))} Run \`${NPX} help\`.`,
+    );
+  if (rest.includes('--help') || rest.includes('-h')) {
+    io.out(USAGE);
+    return 0;
+  }
   const parsed = parseArgs(rest, spec);
   switch (command) {
     case 'run':
       return runCommand(parsed, io);
+    case 'check':
+      return checkCommand(parsed, io);
     case 'compare':
       return compareCommand(parsed, io);
     case 'import':

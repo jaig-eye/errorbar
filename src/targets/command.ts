@@ -43,7 +43,7 @@ class Worker {
 
   private start(): ChildProcessWithoutNullStreams {
     const { command, cwd, env } = this.spec;
-    const options = { cwd, env: { ...process.env, ...env, ERRORBAR: '1' } };
+    const options = { cwd, env: { ...process.env, ...env, EVALFENCE: '1' } };
     const proc =
       typeof command === 'string'
         ? spawn(command, { ...options, shell: true })
@@ -88,7 +88,9 @@ class Worker {
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pending = undefined;
-    const tail = this.stderrTail.trim();
+    // A full buffer starts mid-line. Drop that part: it could be the end of a cut-off secret.
+    const full = this.stderrTail.length >= STDERR_TAIL;
+    const tail = (full ? this.stderrTail.replace(/^.*\n?/, '') : this.stderrTail).trim();
     pending.reject(new Error(tail ? `${error.message}. stderr: ${tail}` : error.message));
   }
 
@@ -144,7 +146,7 @@ export interface CommandTargetInput {
 
 /**
  * Runs your own pipeline. It is started once per worker and kept alive, so an index or a model
- * is loaded once, not once per case. Per request, errorbar writes one line to stdin:
+ * is loaded once, not once per case. Per request, evalfence writes one line to stdin:
  *   {"id": "...", "case_id": "refund-1", "vars": {...}, "trial": 0}
  * and reads one line from stdout:
  *   {"id": "...", "output": "...", "contexts": [{"id": "doc3", "text": "..."}], "usage": {...}}

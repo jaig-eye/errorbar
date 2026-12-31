@@ -79,3 +79,12 @@ export function requiredSecrets(config: Config, env: NodeJS.ProcessEnv = process
   }
   return [...missing];
 }
+
+/** Values of every API key in reach, so they can be removed from anything that gets stored. */
+export function secretValues(config: Config, env: NodeJS.ProcessEnv): string[] {
+  const names = new Set(['ANTHROPIC_API_KEY', 'OPENAI_API_KEY']);
+  for (const provider of providersInUse(config)) {
+    if (provider.api_key_env) names.add(provider.api_key_env);
+  }
+  return [...names].flatMap((name) => env[name] ?? []);
+}

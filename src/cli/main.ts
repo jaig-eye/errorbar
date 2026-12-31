@@ -11,7 +11,7 @@ main(process.argv.slice(2), io).then(
     process.exitCode = code;
   },
   (error) => {
-    io.err(`errorbar: ${errorMessage(error)}
+    io.err(`evalfence: ${errorMessage(error)}
 `);
     process.exitCode = 2;
   },

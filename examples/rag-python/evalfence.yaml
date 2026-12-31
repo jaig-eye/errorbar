@@ -1,11 +1,11 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/jaig-eye/errorbar/main/schema/errorbar.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jaig-eye/evalfence/main/schema/evalfence.schema.json
 #
 # A RAG pipeline you already have, in any language, run as a command. This one is a tiny
 # Python retriever (BM25 over docs/, no dependencies, no model) so the example runs anywhere:
 #
-#   npx errorbar run --config examples/rag-python/errorbar.yaml
+#   npx evalfence run --config examples/rag-python/evalfence.yaml
 #
-# errorbar starts `rag.py` once, sends it one JSON request per line on stdin and reads one JSON
+# evalfence starts `rag.py` once, sends it one JSON request per line on stdin and reads one JSON
 # reply per line from stdout. See rag.py for the protocol.
 #
 # On Windows, use `python` instead of `python3`.

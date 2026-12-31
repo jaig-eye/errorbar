@@ -1,32 +1,48 @@
 {
-  "name": "errorbar",
+  "name": "evalfence",
   "version": "0.1.0",
-  "description": "A GitHub Action that runs a prompt or RAG eval suite on every pull request and fails the build only when quality drops by more than the noise can explain.",
+  "description": "Statistical regression testing for LLM evals. A GitHub Action and CLI that fails a pull request only when prompt or RAG quality drops by more than noise explains.",
   "keywords": [
     "llm",
-    "eval",
+    "llm-evaluation",
+    "llm-evals",
     "evals",
+    "evaluation",
+    "llm-testing",
+    "ai-testing",
+    "prompt-engineering",
+    "prompt-testing",
+    "prompt-evaluation",
     "rag",
-    "prompt",
-    "regression",
+    "rag-evaluation",
+    "llm-as-a-judge",
+    "llmops",
+    "regression-testing",
+    "quality-gate",
+    "github-actions",
     "github-action",
-    "ci",
+    "ci-cd",
+    "statistics",
+    "confidence-interval",
     "bootstrap",
-    "statistics"
+    "anthropic",
+    "openai",
+    "ollama",
+    "cli"
   ],
   "license": "MIT",
   "author": "jaig-eye",
-  "homepage": "https://github.com/jaig-eye/errorbar#readme",
+  "homepage": "https://github.com/jaig-eye/evalfence#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jaig-eye/errorbar.git"
+    "url": "git+https://github.com/jaig-eye/evalfence.git"
   },
   "bugs": {
-    "url": "https://github.com/jaig-eye/errorbar/issues"
+    "url": "https://github.com/jaig-eye/evalfence/issues"
   },
   "type": "module",
   "bin": {
-    "errorbar": "dist/cli.js"
+    "evalfence": "dist/cli.js"
   },
   "files": [
     "dist/cli.js",
@@ -44,7 +60,7 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm test",
-    "errorbar": "node dist/cli.js"
+    "evalfence": "node dist/cli.js"
   },
   "dependencies": {
     "@actions/artifact": "6.3.1",

@@ -1,4 +1,4 @@
-// The shapes errorbar reads and writes. `ResultsFile` is the one thing that crosses runs:
+// The shapes evalfence reads and writes. `ResultsFile` is the one thing that crosses runs:
 // the base branch uploads it, a pull request downloads it and compares against it.
 
 export const RESULTS_SCHEMA_VERSION = 1;
@@ -27,7 +27,7 @@ export const DEFAULT_GATE: GateSettings = {
   max_drop: 0.03,
   on_inconclusive: 'warn',
   bootstrap: 10_000,
-  seed: 'errorbar',
+  seed: 'evalfence',
   min_cases: 10,
   max_error_rate: 0.1,
   flaky_threshold: 0.5,
@@ -102,7 +102,7 @@ export interface SuiteResult {
 
 export interface ResultsFile {
   schema: typeof RESULTS_SCHEMA_VERSION;
-  tool: { name: 'errorbar'; version: string };
+  tool: { name: 'evalfence'; version: string };
   created_at: string;
   git: { sha?: string; ref?: string };
   gate: GateSettings;

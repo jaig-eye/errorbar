@@ -36,7 +36,7 @@ export interface CommentTarget {
   issueNumber: number;
 }
 
-/** Updates errorbar's own comment on the pull request, or adds one. Keeps the thread to a single comment. */
+/** Updates evalfence's own comment on the pull request, or adds one. Keeps the thread to a single comment. */
 export async function upsertComment(
   client: CommentClient,
   target: CommentTarget,

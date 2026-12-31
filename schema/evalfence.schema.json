@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://raw.githubusercontent.com/jaig-eye/errorbar/main/schema/errorbar.schema.json",
-  "title": "errorbar config",
-  "description": "Configuration for errorbar, an LLM eval regression gate for pull requests.",
+  "$id": "https://raw.githubusercontent.com/jaig-eye/evalfence/main/schema/evalfence.schema.json",
+  "title": "evalfence config",
+  "description": "Configuration for evalfence, an LLM eval regression gate for pull requests.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "suites"],
@@ -42,7 +42,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Times each case is run. 3 or more lets errorbar see run-to-run noise."
+          "description": "Times each case is run. 3 or more lets evalfence see run-to-run noise."
         },
         "concurrency": { "type": "integer", "minimum": 1, "maximum": 64 },
         "provider": {
@@ -81,7 +81,10 @@
           "maximum": 200000,
           "description": "Bootstrap resamples. Default 10000."
         },
-        "seed": { "type": "string", "description": "Makes verdicts repeatable. Default errorbar." },
+        "seed": {
+          "type": "string",
+          "description": "Makes verdicts repeatable. Default evalfence."
+        },
         "min_cases": {
           "type": "integer",
           "minimum": 2,

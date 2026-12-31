@@ -1,5 +1,5 @@
 // Simulations that check the gate against known truth. These are the tests that matter most:
-// if the false-alarm rate or the power drifts from what the docs promise, errorbar is wrong.
+// if the false-alarm rate or the power drifts from what the docs promise, evalfence is wrong.
 import { describe, expect, it } from 'vitest';
 import { evaluateFamily } from '../src/compare/verdict';
 import { mean, sd } from '../src/stats/bootstrap';
@@ -7,8 +7,8 @@ import { minDetectableEffect } from '../src/stats/power';
 import { mulberry32, type Rng } from '../src/stats/rng';
 import { DEFAULT_GATE, type GateSettings } from '../src/types';
 
-// ERRORBAR_SIMS=20000 for a slower, tighter check.
-const SIMS = Number(process.env.ERRORBAR_SIMS ?? 2000);
+// EVALFENCE_SIMS=20000 for a slower, tighter check.
+const SIMS = Number(process.env.EVALFENCE_SIMS ?? 2000);
 const gate: GateSettings = { ...DEFAULT_GATE, bootstrap: 1000, seed: 'calibration' };
 
 /** Standard normal draw (Box-Muller). */
@@ -122,7 +122,7 @@ describe('calibration', () => {
       expect(regressionRate(mixed, 0, 105)).toBeLessThan(0.05);
     });
 
-    it('treating every trial as independent is overconfident, which is why errorbar does not', () => {
+    it('treating every trial as independent is overconfident, which is why evalfence does not', () => {
       expect(naiveTrialLevelRate(mixed, 105)).toBeGreaterThan(0.08);
     });
   });

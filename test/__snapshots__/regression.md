@@ -1,6 +1,6 @@
-<!-- errorbar:report -->
+<!-- evalfence:report -->
 
-## errorbar ❌ regression in support-bot › helpfulness
+## evalfence ❌ regression in support-bot › helpfulness
 
 ### support-bot
 

@@ -7,8 +7,8 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 
 // ESM bundles still contain CommonJS dependencies that call require() on Node built-ins.
 const requireShim =
-  "import { createRequire as __eb_createRequire } from 'node:module';\n" +
-  'const require = __eb_createRequire(import.meta.url);';
+  "import { createRequire as __ef_createRequire } from 'node:module';\n" +
+  'const require = __ef_createRequire(import.meta.url);';
 
 const common = {
   bundle: true,

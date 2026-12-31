@@ -48,12 +48,12 @@ Artifacts expire (30 days by default). If you would rather pin a baseline in the
 update it on purpose:
 
 ```bash
-npx github:jaig-eye/errorbar run --out evals/baseline.json
+npx github:jaig-eye/evalfence run --out evals/baseline.json
 git add evals/baseline.json && git commit -m "chore: update eval baseline"
 ```
 
 ```yaml
-- uses: jaig-eye/errorbar@v0
+- uses: jaig-eye/evalfence@v0
   with:
     baseline: file
     baseline-path: evals/baseline.json
@@ -67,10 +67,10 @@ Several suites in one config are compared together (and corrected for testing ma
 together). To run separate jobs for one repository, give each its own artifact and comment:
 
 ```yaml
-- uses: jaig-eye/errorbar@v0
+- uses: jaig-eye/evalfence@v0
   with:
     config: evals/rag.yaml
-    artifact-name: errorbar-rag
+    artifact-name: evalfence-rag
     comment-tag: rag
 ```
 

@@ -1,7 +1,5 @@
-name: errorbar
-description: >-
-  Run a prompt or RAG eval suite on every pull request and fail the build only when quality
-  drops by more than the noise can explain.
+name: evalfence
+description: Regression testing for LLM evals. Fails a PR only when prompt or RAG quality drops by more than noise.
 author: jaig-eye
 branding:
   icon: bar-chart-2
@@ -9,8 +7,8 @@ branding:
 
 inputs:
   config:
-    description: Path to the errorbar config file.
-    default: errorbar.yaml
+    description: Path to the evalfence config file.
+    default: evalfence.yaml
   working-directory:
     description: Directory the `config` path is resolved from. Paths inside the config are relative to the config file.
     default: .
@@ -30,7 +28,7 @@ inputs:
     default: ''
   artifact-name:
     description: Name of the artifact that carries results.json between runs.
-    default: errorbar-results
+    default: evalfence-results
   artifact-retention-days:
     description: Days to keep the results artifact. Baselines older than this are gone.
     default: '30'
@@ -39,8 +37,8 @@ inputs:
     default: 'true'
   comment-tag:
     description: >-
-      Tag that keeps this job's comment separate from another errorbar job's comment on the same
-      pull request. Set it when one workflow runs errorbar more than once.
+      Tag that keeps this job's comment separate from another evalfence job's comment on the same
+      pull request. Set it when one workflow runs evalfence more than once.
     default: ''
   on-missing-secrets:
     description: >-

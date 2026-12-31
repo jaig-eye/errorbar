@@ -2,7 +2,7 @@ name: release
 
 # Push a tag like v0.1.0 to publish a release. The workflow checks the code, rebuilds dist/,
 # attests the build, publishes the release with the CHANGELOG section as its notes, and moves
-# the floating major tag (v0) so `uses: jaig-eye/errorbar@v0` follows it.
+# the floating major tag (v0) so `uses: jaig-eye/evalfence@v0` follows it.
 
 on:
   push:

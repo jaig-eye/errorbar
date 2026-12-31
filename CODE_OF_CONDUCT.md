@@ -2,7 +2,7 @@
 
 ## Our pledge
 
-We want errorbar to be a place where people can ask questions, report problems and propose
+We want evalfence to be a place where people can ask questions, report problems and propose
 changes without being treated badly. Everyone taking part is expected to be respectful and
 constructive, whatever their background or experience.
 

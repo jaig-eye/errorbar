@@ -33,7 +33,7 @@ interface Options {
 function promptProject(options: Options = {}) {
   const dir = tempDir();
   writeFiles(dir, {
-    'errorbar.yaml': `
+    'evalfence.yaml': `
 version: 1
 defaults:
   trials: 3
@@ -54,7 +54,7 @@ ${
     'data.jsonl': dataset(),
     'prompt.md': `{{q}}\nmock-accuracy: ${options.accuracy ?? 0.9}\n`,
   });
-  return loadConfig(path.join(dir, 'errorbar.yaml'));
+  return loadConfig(path.join(dir, 'evalfence.yaml'));
 }
 
 const run = (
@@ -149,8 +149,8 @@ suites:
 `;
   const project = () => {
     const dir = tempDir();
-    writeFiles(dir, { 'errorbar.yaml': yaml, 'data.jsonl': dataset(), 'prompt.md': '{{q}}\n' });
-    return loadConfig(path.join(dir, 'errorbar.yaml'));
+    writeFiles(dir, { 'evalfence.yaml': yaml, 'data.jsonl': dataset(), 'prompt.md': '{{q}}\n' });
+    return loadConfig(path.join(dir, 'evalfence.yaml'));
   };
 
   it('asks for the missing key by name', async () => {
@@ -225,7 +225,7 @@ describe('from a run to a verdict', () => {
   it('reports a broken pipeline as an error, not a regression', async () => {
     const dir = tempDir();
     writeFiles(dir, {
-      'errorbar.yaml': `
+      'evalfence.yaml': `
 version: 1
 defaults: { trials: 2 }
 suites:
@@ -236,7 +236,7 @@ suites:
 `,
       'data.jsonl': dataset(),
     });
-    const head = await run(loadConfig(path.join(dir, 'errorbar.yaml')));
+    const head = await run(loadConfig(path.join(dir, 'evalfence.yaml')));
     expect(head.suites[0]?.errors.errored).toBe(CASES * 2);
     expect(head.suites[0]?.cases[0]?.trials[0]?.error).toContain('exited');
     const good = await run(promptProject());
@@ -254,7 +254,7 @@ describe('a pipeline run as a command', () => {
   it('scores retrieval from the contexts the command returns', async () => {
     const dir = tempDir();
     writeFiles(dir, {
-      'errorbar.yaml': `
+      'evalfence.yaml': `
 version: 1
 defaults: { trials: 2, provider: { type: mock } }
 suites:
@@ -276,7 +276,7 @@ suites:
         .map((r) => JSON.stringify(r))
         .join('\n'),
     });
-    const results = await run(loadConfig(path.join(dir, 'errorbar.yaml')));
+    const results = await run(loadConfig(path.join(dir, 'evalfence.yaml')));
     const suite = must(results.suites[0]);
     const score = (id: string, metric: string) =>
       suite.cases.find((c) => c.id === id)?.trials[0]?.scores[metric];
@@ -362,10 +362,10 @@ describe('importing scores from another tool', () => {
   it('is wired into a config with `results`', async () => {
     const dir = tempDir();
     writeFiles(dir, {
-      'errorbar.yaml': 'version: 1\nsuites:\n  - { name: external, results: scores.jsonl }\n',
+      'evalfence.yaml': 'version: 1\nsuites:\n  - { name: external, results: scores.jsonl }\n',
       'scores.jsonl': `${JSON.stringify({ case_id: 'a', metric: 'acc', score: 1 })}\n`,
     });
-    const results = await run(loadConfig(path.join(dir, 'errorbar.yaml')));
+    const results = await run(loadConfig(path.join(dir, 'evalfence.yaml')));
     expect(results.suites[0]).toMatchObject({ name: 'external', kind: 'import' });
   });
 });

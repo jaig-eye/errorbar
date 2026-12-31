@@ -1,6 +1,6 @@
 # Methodology
 
-How errorbar decides that a pull request made things worse, why it is built that way, and what
+How evalfence decides that a pull request made things worse, why it is built that way, and what
 the simulations in [`test/calibration.test.ts`](../test/calibration.test.ts) show.
 
 ## The problem with a fixed threshold
@@ -42,13 +42,13 @@ calibration test shows the gap:
 
 | Method (50 cases, 5 trials, no true average change) | False-alarm rate |
 |---|---:|
-| Resample cases (errorbar) | 2.85% |
+| Resample cases (evalfence) | 2.85% |
 | Treat every trial as independent | 11.9% |
 
 (Nominal is 2.5% one-sided. 8,000 simulated runs each.)
 
 A plain bootstrap of a mean is a little too narrow at small sample sizes, because the variance
-of the resampled mean is `(n − 1)/n` times the real one. errorbar widens the resampled
+of the resampled mean is `(n − 1)/n` times the real one. evalfence widens the resampled
 deviations by `√(n/(n − 1))` (Hesterberg's bootstrap expansion). The remaining excess at very
 small *n* is the gap between a normal and a *t* distribution.
 
@@ -75,7 +75,7 @@ A **pass** is a positive claim: the interval rules out any drop bigger than δ. 
 ### Several metrics at once
 
 Gate five metrics at the 2.5% level and the chance that at least one fires by luck is about
-12%. errorbar applies the Holm step-down correction to the regression p-values of all gated
+12%. evalfence applies the Holm step-down correction to the regression p-values of all gated
 metrics in a run, which controls that family-wise rate under any dependence between the
 metrics. The cost is power: metrics that move together (recall@1, recall@3, MRR) are corrected
 as if they were independent, so on a small suite a real regression may need to clear a higher
@@ -110,7 +110,7 @@ expected answer or the rubric can be tightened.
 
 ## What the simulations check
 
-Run them with `npm test -- calibration`, or tighter with `ERRORBAR_SIMS=20000 npm test -- calibration`.
+Run them with `npm test -- calibration`, or tighter with `EVALFENCE_SIMS=20000 npm test -- calibration`.
 
 | Claim | Measured |
 |---|---|
@@ -127,7 +127,7 @@ or a biased judge are outside what they show.
 ## What it does not do
 
 - **It does not calibrate the judge.** An LLM judge has its own error rate and its own biases;
-  a judge that systematically prefers longer answers will pass longer answers. errorbar
+  a judge that systematically prefers longer answers will pass longer answers. evalfence
   controls the judge's sampling noise (temperature 0, trials) and detects when the judge
   changes. Measuring the judge against human labels is on the [roadmap](../ROADMAP.md).
 - **It assumes cases are exchangeable draws.** Many near-duplicate cases count as many cases
@@ -137,6 +137,6 @@ or a biased judge are outside what they show.
 ## Reference
 
 Evan Miller, [*Adding Error Bars to Evals: A Statistical Approach to Language Model
-Evaluations*](https://arxiv.org/abs/2411.00640), 2024. errorbar follows its principles (an eval
+Evaluations*](https://arxiv.org/abs/2411.00640), 2024. evalfence follows its principles (an eval
 is an experiment, pair on the same questions, account for clustered observations, plan with
 power) and uses a case-level bootstrap where the paper uses analytic standard errors.

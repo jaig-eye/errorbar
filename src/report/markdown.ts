@@ -9,11 +9,11 @@ import type {
 import { fenced, truncate } from '../util/text';
 
 /** Hidden marker that lets the Action find and update its own pull request comment. */
-export const REPORT_MARKER = '<!-- errorbar:report -->';
+export const REPORT_MARKER = '<!-- evalfence:report -->';
 
 /** Marker for a comment with its own tag, so two jobs in one repository keep separate comments. */
 export function reportMarker(tag?: string): string {
-  return tag ? `<!-- errorbar:report:${tag} -->` : REPORT_MARKER;
+  return tag ? `<!-- evalfence:report:${tag} -->` : REPORT_MARKER;
 }
 
 /** GitHub rejects comments over 65,536 characters; stay well under. */
@@ -254,7 +254,7 @@ export interface RenderOptions {
 
 /** Turns a comparison into the Markdown shown in the pull request comment and job summary. */
 export function renderReport(comparison: Comparison, options: RenderOptions = {}): string {
-  const heading = `## errorbar ${options.headline ?? `${ICON[comparison.overall]} ${comparison.summary}`}`;
+  const heading = `## evalfence ${options.headline ?? `${ICON[comparison.overall]} ${comparison.summary}`}`;
   const head: string[] = [];
   if (options.marker) head.push(reportMarker(options.tag));
   head.push(heading);

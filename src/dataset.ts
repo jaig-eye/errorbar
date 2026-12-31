@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { ConfigError } from './errors';
+import { readTextFile } from './util/files';
 import { shortHash } from './util/hash';
 import { errorMessage, truncate } from './util/text';
 
@@ -68,6 +68,7 @@ function parseRow(line: string, where: string): DatasetRow {
   return { ...obj, vars: (obj.vars as Record<string, unknown> | undefined) ?? {} } as DatasetRow;
 }
 
+/** Parses JSON Lines into cases. Errors name the file and line. */
 export function parseDataset(text: string, source: string): DatasetRow[] {
   const rows: DatasetRow[] = [];
   const seen = new Map<string, number>();
@@ -87,12 +88,7 @@ export function parseDataset(text: string, source: string): DatasetRow[] {
 }
 
 export function loadDataset(file: string): DatasetRow[] {
-  let text: string;
-  try {
-    text = readFileSync(file, 'utf8');
-  } catch (error) {
-    throw new ConfigError(`Could not read dataset ${file}: ${errorMessage(error)}`);
-  }
+  const text = readTextFile(file, 'dataset');
   return parseDataset(text, file);
 }
 

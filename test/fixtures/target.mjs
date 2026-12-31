@@ -1,4 +1,4 @@
-// A stand-in for a user's RAG pipeline, speaking errorbar's JSON-lines protocol.
+// A stand-in for a user's RAG pipeline, speaking evalfence's JSON-lines protocol.
 import { createInterface } from 'node:readline';
 
 console.log('a stray line that is not JSON and must be ignored');

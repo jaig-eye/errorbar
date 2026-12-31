@@ -1,4 +1,4 @@
-/** Parts of the GitHub event payload errorbar looks at. Everything else is ignored. */
+/** Parts of the GitHub event payload evalfence looks at. Everything else is ignored. */
 export interface PullRequestPayload {
   pull_request?: {
     number?: number;

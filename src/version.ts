@@ -2,3 +2,6 @@
 declare const __VERSION__: string;
 
 export const VERSION: string = __VERSION__;
+
+/** How to run the CLI without installing it, for messages that suggest a next step. */
+export const NPX = 'npx github:jaig-eye/evalfence';

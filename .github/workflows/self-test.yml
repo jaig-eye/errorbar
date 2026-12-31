@@ -1,6 +1,6 @@
 name: self-test
 
-# errorbar gating its own examples. Both suites run offline (mock provider, a Python BM25
+# evalfence gating its own examples. Both suites run offline (mock provider, a Python BM25
 # retriever), so this needs no secrets and also works on pull requests from forks.
 # Every run on main uploads a baseline; pull requests are compared with it.
 
@@ -26,7 +26,7 @@ jobs:
       - uses: ./
         with:
           working-directory: examples/support-bot
-          artifact-name: errorbar-support-bot
+          artifact-name: evalfence-support-bot
           comment-tag: support-bot
 
   rag-python:
@@ -36,5 +36,5 @@ jobs:
       - uses: ./
         with:
           working-directory: examples/rag-python
-          artifact-name: errorbar-rag-python
+          artifact-name: evalfence-rag-python
           comment-tag: rag-python

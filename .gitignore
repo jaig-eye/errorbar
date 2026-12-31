@@ -1,6 +1,6 @@
 node_modules/
 coverage/
-.errorbar/
+.evalfence/
 *.log
 .DS_Store
 .env

@@ -4,9 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 and the project follows [Semantic Versioning](https://semver.org/). The results file has its own
 `schema` number; a baseline written by a different schema is rejected with a clear message.
 
-## [0.1.0] - 2026-10-26
+## [0.1.0] - 2026-12-31
 
 First release.
+
+### Changed
+
+- **Renamed from errorbar to evalfence** before this release. If you ran it from `main` under the
+  old name: the config file is now `evalfence.yaml`, results go to `.evalfence/`, the default
+  artifact is `evalfence-results`, and commands see `EVALFENCE=1`. The first run on `main` records a
+  new baseline unless you set your own `artifact-name` or use a baseline file. Open pull requests
+  get a new comment, and the default `seed` changed, so a borderline verdict can shift.
 
 ### Added
 
@@ -26,7 +34,10 @@ First release.
   `max_length`, `recall_at_k`, `mrr`, and LLM-judge `rubric`, `faithfulness` and
   `answer_relevance`.
 - **Import** of scores from other tools as JSON lines, gated the same way.
-- **CLI**: `run`, `compare`, `import`, `init`.
+- **CLI**: `init`, `check`, `run`, `compare`, `import`. `check` finds setup mistakes without calling a
+  model, and every suite and the baseline are checked before a run spends anything.
+- **Errors that say what to do**: suggestions for typos, the reason behind errored trials, and a note
+  when a gated metric disappears.
 - Detection of edited, added and removed cases, changed metric definitions, model alias moves,
   flaky cases, and runs broken by errored trials.
 - A JSON Schema for the config, calibration simulations for the statistics, and two runnable

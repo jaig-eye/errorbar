@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as core from '@actions/core';
@@ -10,7 +10,7 @@ import { renderReport, reportMarker } from '../report/markdown';
 import { readResults, writeResults } from '../results/io';
 import { runConfig } from '../runner/run';
 import type { ResultsFile } from '../types';
-import { errorMessage } from '../util/text';
+import { errorMessage, inlineSafe } from '../util/text';
 import { downloadBaseline, uploadResults } from './artifact';
 import { findBaseline } from './baseline';
 import { type CommentClient, upsertComment } from './comment';
@@ -32,6 +32,7 @@ function writeSummary(markdown: string): Promise<unknown> {
   return core.summary.addRaw(markdown, true).write();
 }
 
+/** Finds the results to compare with, or explains in `banner` why there are none. */
 async function resolveBaseline(
   mode: BaselineMode,
   token: string,
@@ -87,11 +88,19 @@ async function resolveBaseline(
   return { baseline: readResults(file) };
 }
 
+/** The Action from start to finish: run the suites, find the baseline, compare, report. */
 async function run(): Promise<void> {
   const workingDirectory = core.getInput('working-directory');
-  if (workingDirectory) process.chdir(workingDirectory);
+  if (workingDirectory) {
+    if (!existsSync(workingDirectory)) {
+      throw new Error(
+        `working-directory \`${workingDirectory}\` does not exist. Is there an actions/checkout step before evalfence?`,
+      );
+    }
+    process.chdir(workingDirectory);
+  }
 
-  const loaded = loadConfig(core.getInput('config') || 'errorbar.yaml');
+  const loaded = loadConfig(core.getInput('config') || 'evalfence.yaml');
   const token = core.getInput('github-token');
   const mode = baselineMode(core.getInput('baseline') || 'artifact');
   const missingMode = parseMissingSecretsMode(core.getInput('on-missing-secrets') || 'auto');
@@ -100,8 +109,18 @@ async function run(): Promise<void> {
   const pullRequest = payload.pull_request?.number;
   const isFork = isForkPullRequest(payload);
 
-  const workDir = path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'errorbar');
+  const workDir = path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'evalfence');
   mkdirSync(workDir, { recursive: true });
+
+  const isPullRequest = pullRequest !== undefined;
+
+  let baseline: ResultsFile | null = null;
+  let banner: string | undefined;
+  if (isPullRequest && mode === 'file') {
+    // A committed baseline that cannot be read is a setup mistake. Fail before paying for a run,
+    // rather than going green with nothing compared.
+    ({ baseline } = await resolveBaseline(mode, token, workDir));
+  }
 
   let head: ResultsFile;
   try {
@@ -116,9 +135,11 @@ async function run(): Promise<void> {
     });
   } catch (error) {
     if (error instanceof MissingSecretError && shouldSkipOnMissingSecrets(missingMode, isFork)) {
-      const message = `${error.message} Skipping the evals${isFork ? ': secrets are not available to pull requests from forks' : ''}.`;
+      const message = isFork
+        ? 'Secrets are not available to pull requests from forks, so the evals were skipped.'
+        : `${error.message} The evals were skipped.`;
       core.notice(message);
-      await writeSummary(`## errorbar ⏭️ skipped\n\n${message}\n`);
+      await writeSummary(`## evalfence ⏭️ skipped\n\n${message}\n`);
       core.setOutput('verdict', 'skipped');
       return;
     }
@@ -141,17 +162,14 @@ async function run(): Promise<void> {
     );
   }
 
-  let baseline: ResultsFile | null = null;
-  let banner: string | undefined;
-  const isPullRequest = pullRequest !== undefined;
-  if (isPullRequest) {
+  if (isPullRequest && mode !== 'file') {
     try {
       ({ baseline, banner } = await resolveBaseline(mode, token, workDir));
     } catch (error) {
       core.warning(`Could not load a baseline: ${errorMessage(error)}`);
-      banner = `Could not load a baseline (${errorMessage(error)}).`;
+      banner = `Could not load a baseline (${inlineSafe(errorMessage(error))}).`;
     }
-  } else {
+  } else if (!isPullRequest) {
     banner = `Recorded from \`${eventName}\`. Pull requests are compared with the newest successful run on their base branch.`;
   }
 
@@ -189,9 +207,9 @@ async function run(): Promise<void> {
   }
 
   if (comparison.overall === 'fail' || comparison.overall === 'error') {
-    core.setFailed(`errorbar: ${comparison.summary}`);
+    core.setFailed(`evalfence: ${comparison.summary}`);
   } else if (comparison.overall === 'warn') {
-    core.warning(`errorbar: ${comparison.summary}`);
+    core.warning(`evalfence: ${comparison.summary}`);
   }
 }
 

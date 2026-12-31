@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report vulnerabilities **privately** through GitHub:
-[Report a vulnerability](https://github.com/jaig-eye/errorbar/security/advisories/new).
+[Report a vulnerability](https://github.com/jaig-eye/evalfence/security/advisories/new).
 Do not open a public issue for a security problem.
 
 Include what you found, how to reproduce it, and what an attacker could do with it. You will get
@@ -15,7 +15,7 @@ In scope: the Action, the CLI, and anything that could leak a secret, run code f
 pull request with secrets, trust an attacker-controlled baseline, or let model output break out
 of the report.
 
-Out of scope: weaknesses that need the ability to edit `errorbar.yaml` or the workflow (that
+Out of scope: weaknesses that need the ability to edit `evalfence.yaml` or the workflow (that
 person already controls the gate and the job; see [docs/security.md](docs/security.md) for how to
 protect those), and the behaviour of the model providers.
 

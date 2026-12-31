@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { ConfigError } from '../errors';
 import type { CaseResult, SuiteResult, TrialResult } from '../types';
 import { emptyUsage } from '../types';
+import { readTextFile } from '../util/files';
 import { shortHash } from '../util/hash';
 import { errorMessage, truncate } from '../util/text';
 
@@ -61,7 +61,7 @@ function parseLine(text: string, where: string): Line {
 }
 
 /**
- * Turns scores produced by another tool into a suite errorbar can compare and gate.
+ * Turns scores produced by another tool into a suite evalfence can compare and gate.
  * One JSON object per line: {"case_id", "metric", "score" (0-1), "trial"?, "input_hash"?, "input"?, "output"?}.
  * Give an `input_hash` that changes when the case's question or reference changes, and cases
  * edited between runs are left out of the comparison instead of being counted as a drop.
@@ -118,12 +118,8 @@ export function importJsonl(text: string, options: { suite: string; source: stri
   };
 }
 
+/** Reads a scores file from disk; see `importJsonl` for the format. */
 export function importFile(file: string, suite: string): SuiteResult {
-  let text: string;
-  try {
-    text = readFileSync(file, 'utf8');
-  } catch (error) {
-    throw new ConfigError(`Could not read ${file}: ${errorMessage(error)}`);
-  }
+  const text = readTextFile(file, 'scores file');
   return importJsonl(text, { suite, source: file });
 }

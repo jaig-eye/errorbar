@@ -17,7 +17,7 @@ gate more trustworthy first.
 
 ## Later
 
-- **Judge calibration** (`errorbar calibrate`): score a labelled set with the judge and report
+- **Judge calibration** (`evalfence calibrate`): score a labelled set with the judge and report
   agreement with the human labels (Cohen's κ, true/false positive rate), then correct pass rates
   for the judge's error rate before they reach the gate.
 - **Pairwise judging** with position swapping, for "is B better than A" instead of absolute

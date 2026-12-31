@@ -59,7 +59,7 @@ describe('renderReport', () => {
 
   it('puts the verdict in the heading and one row per metric in the table', () => {
     const text = renderReport(scenario());
-    expect(text).toContain('## errorbar ❌ regression in support-bot › helpfulness');
+    expect(text).toContain('## evalfence ❌ regression in support-bot › helpfulness');
     expect(text).toMatch(
       /\| `helpfulness` \| 0\.\d{3} \| 0\.\d{3} \| -0\.\d{3} \[-0\.\d{3}, -0\.\d{3}\] \| ❌ regression \|/,
     );
@@ -88,7 +88,7 @@ describe('renderReport', () => {
   it('shows plain scores when there is no baseline', () => {
     const head = makeResults([makeSuite({ cases: flatCases(20, 'm', () => [0.5, 0.5, 0.5]) })]);
     const text = renderReport(compare(null, head), { banner: 'First run.' });
-    expect(text).toContain('## errorbar ℹ️ no baseline to compare with yet');
+    expect(text).toContain('## evalfence ℹ️ no baseline to compare with yet');
     expect(text).toContain('First run.');
     expect(text).toContain('| `m` | 0.500 |');
   });
@@ -96,7 +96,7 @@ describe('renderReport', () => {
   it('lets a recorded run say so instead of claiming there is no baseline', () => {
     const head = makeResults([makeSuite({ cases: flatCases(20, 'm', () => [0.5, 0.5, 0.5]) })]);
     const text = renderReport(compare(null, head), { headline: '📌 results recorded' });
-    expect(text).toContain('## errorbar 📌 results recorded');
+    expect(text).toContain('## evalfence 📌 results recorded');
     expect(text).not.toContain('no baseline to compare with yet');
   });
 

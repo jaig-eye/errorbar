@@ -11,7 +11,7 @@ export class MissingSecretError extends ConfigError {
   readonly variables: string[];
   constructor(variables: string[]) {
     super(
-      `Missing API key: set ${variables.map((v) => `\`${v}\``).join(', ')} in the environment of the job.`,
+      `Missing API key: ${variables.map((v) => `\`${v}\``).join(', ')} is not set. On your computer, set it in the shell. On GitHub, add it as a repository secret and pass it to the evalfence step under \`env:\`.`,
     );
     this.name = 'MissingSecretError';
     this.variables = variables;

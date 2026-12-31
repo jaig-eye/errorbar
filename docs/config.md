@@ -1,12 +1,12 @@
 # Configuration reference
 
-errorbar reads one YAML file, `errorbar.yaml` by default. Paths inside it are relative to the
-file. It is validated against [`schema/errorbar.schema.json`](../schema/errorbar.schema.json);
+evalfence reads one YAML file, `evalfence.yaml` by default. Paths inside it are relative to the
+file. It is validated against [`schema/evalfence.schema.json`](../schema/evalfence.schema.json);
 an unknown option is an error, so a typo cannot silently turn something off. For editor
 autocompletion add this as the first line:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/jaig-eye/errorbar/main/schema/errorbar.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jaig-eye/evalfence/main/schema/evalfence.schema.json
 ```
 
 ## Top level
@@ -29,7 +29,7 @@ autocompletion add this as the first line:
 | `on_inconclusive` | `warn` | `warn`, `fail` or `pass`: what a metric that cannot be called either way does to the build. |
 | `min_cases` | `10` | Fewer paired cases than this is never a verdict. |
 | `bootstrap` | `10000` | Bootstrap resamples. |
-| `seed` | `errorbar` | Makes verdicts repeatable. Also seeds the mock provider. |
+| `seed` | `evalfence` | Makes verdicts repeatable. Also seeds the mock provider. |
 | `max_error_rate` | `0.1` | Share of errored trials allowed before the run counts as broken. |
 | `flaky_threshold` | `0.5` | A case is flaky when its trials differ by at least this on a metric. |
 
@@ -89,7 +89,7 @@ target:
   env: { MY_FLAG: "1" }
 ```
 
-The command is started once per worker and kept running. For each request errorbar writes one
+The command is started once per worker and kept running. For each request evalfence writes one
 line to its stdin:
 
 ```json
@@ -105,7 +105,7 @@ and reads one line from its stdout:
 `id` must be echoed. `contexts` (in rank order) is needed for retrieval metrics and
 `faithfulness`. `{"id": "...", "error": "message"}` records a failure for that trial. Lines
 that are not JSON carrying the request id are ignored, but write logs to **stderr**: if the
-command dies, its last 4 KB of stderr is included in the error. A command that crashes or times
+command dies, the start and end of its last output on stderr are included in the error. A command that crashes or times
 out is restarted for the next request.
 
 The command runs with your job's environment. Treat it like any code that runs in CI; see
@@ -131,7 +131,7 @@ custom `base_url` and no `api_key_env` needs no key. `max_tokens_param` picks `m
 `max_completion_tokens` (OpenAI's own API wants the latter, most others the former, and that is
 the default for each).
 
-`mock` is a stand-in for a model, for trying errorbar and testing your workflow. As a target it
+`mock` is a stand-in for a model, for trying evalfence and testing your workflow. As a target it
 answers with the case's `expected` text with probability `accuracy`; a line like
 `mock-accuracy: 0.6` anywhere in the prompt overrides it. As a judge it scores by whether the
 answer contains the expected text.
@@ -189,4 +189,4 @@ One JSON object per line:
 | Variable | |
 |---|---|
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Default provider keys. Override per provider with `api_key_env`. |
-| `ERRORBAR_SIMS` | Number of simulated runs in the calibration tests (default 2000). Not used outside tests. |
+| `EVALFENCE_SIMS` | Number of simulated runs in the calibration tests (default 2000). Not used outside tests. |

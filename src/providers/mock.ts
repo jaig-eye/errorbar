@@ -13,7 +13,7 @@ const WRONG_ANSWERS = [
 const MARKER = /mock-accuracy:\s*(0(?:\.\d+)?|1(?:\.0+)?)/;
 
 /**
- * A stand-in for a model, for tests, demos and CI of errorbar itself.
+ * A stand-in for a model, for tests, demos and CI of evalfence itself.
  *
  * As a target it answers with the case's `expected` text with probability `accuracy`, and
  * with a wrong answer otherwise. Change the number in the prompt and you have a regression.

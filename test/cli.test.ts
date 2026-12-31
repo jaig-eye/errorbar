@@ -25,14 +25,14 @@ const cli = async (...argv: string[]) => {
   return { code, out: io.stdout, err: io.stderr };
 };
 
-describe('errorbar init -> run -> compare', () => {
+describe('evalfence init -> run -> compare', () => {
   it('scaffolds a project that runs, repeats, and catches a regression', async () => {
     const dir = tempDir();
 
     const init = await cli('init', dir, '--mock');
     expect(init.code).toBe(0);
     for (const file of [
-      'errorbar.yaml',
+      'evalfence.yaml',
       'evals/capitals.jsonl',
       'prompts/capital.md',
       '.github/workflows/evals.yml',
@@ -40,7 +40,7 @@ describe('errorbar init -> run -> compare', () => {
       expect(existsSync(path.join(dir, file))).toBe(true);
     }
 
-    const config = path.join(dir, 'errorbar.yaml');
+    const config = path.join(dir, 'evalfence.yaml');
     const base = path.join(dir, 'base.json');
     const head = path.join(dir, 'head.json');
 
@@ -92,14 +92,14 @@ describe('errorbar init -> run -> compare', () => {
     expect(workflow).toContain('pull-requests: write');
     expect(workflow).toContain('actions: read');
     expect(workflow).toContain('branches: [main]');
-    expect(readFileSync(path.join(dir, 'errorbar.yaml'), 'utf8')).toContain('type: anthropic');
+    expect(readFileSync(path.join(dir, 'evalfence.yaml'), 'utf8')).toContain('type: anthropic');
   });
 });
 
-describe('errorbar compare', () => {
+describe('evalfence compare', () => {
   const results = (score: number): ResultsFile => ({
     schema: RESULTS_SCHEMA_VERSION,
-    tool: { name: 'errorbar', version: 't' },
+    tool: { name: 'evalfence', version: 't' },
     created_at: '2026-10-26T00:00:00Z',
     git: {},
     gate: {
@@ -177,7 +177,7 @@ describe('errorbar compare', () => {
   });
 });
 
-describe('errorbar import', () => {
+describe('evalfence import', () => {
   it("turns another tool's scores into a results file", async () => {
     const dir = tempDir();
     writeFiles(dir, {
@@ -206,7 +206,7 @@ describe('errorbar import', () => {
 describe('help and errors', () => {
   it('prints usage and the version', async () => {
     expect((await cli()).out).toContain('Usage:');
-    expect((await cli('help')).out).toContain('errorbar compare');
+    expect((await cli('help')).out).toContain('evalfence compare');
     expect((await cli('--version')).out.trim()).toBe('0.0.0-test');
   });
 

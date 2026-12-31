@@ -1,5 +1,5 @@
 name: Bug report
-description: Something errorbar did was wrong or surprising
+description: Something evalfence did was wrong or surprising
 labels: [bug]
 body:
   - type: markdown
@@ -19,22 +19,22 @@ body:
       label: Where did it happen?
       options:
         - GitHub Action
-        - CLI (npx errorbar)
+        - CLI (npx evalfence)
         - Both
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: errorbar version
-      description: The Action ref (for example v0.1.0 or a commit SHA), or the output of `errorbar version`.
+      label: evalfence version
+      description: The Action ref (for example v0.1.0 or a commit SHA), or the output of `evalfence version`.
     validations:
       required: true
   - type: textarea
     id: config
     attributes:
       label: Config
-      description: Your errorbar.yaml, trimmed to the part that matters. Remove anything private.
+      description: Your evalfence.yaml, trimmed to the part that matters. Remove anything private.
       render: yaml
   - type: textarea
     id: report

@@ -1,27 +1,40 @@
-import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { Ajv, type ErrorObject } from 'ajv';
 import { parse as parseYaml } from 'yaml';
-import schema from '../../schema/errorbar.schema.json';
+import schema from '../../schema/evalfence.schema.json';
 import { ConfigError } from '../errors';
+import { readTextFile } from '../util/files';
+import { didYouMean } from '../util/suggest';
 import { errorMessage } from '../util/text';
+import { NPX } from '../version';
 import { isJudgeMetric, judgeProvider, targetProvider } from './resolve';
 import type { Config, LoadedConfig, MetricConfig, SuiteConfig } from './types';
 
-const ajv = new Ajv({ allErrors: true, strict: true, strictTypes: false, allowUnionTypes: true });
+const ajv = new Ajv({
+  allErrors: true,
+  strict: true,
+  strictTypes: false,
+  allowUnionTypes: true,
+  verbose: true,
+});
 const validateShape = ajv.compile(schema);
 
 function describeError(error: ErrorObject): string {
   const where = error.instancePath || '(top level)';
   if (error.keyword === 'additionalProperties') {
-    return `${where}: unknown option \`${String(error.params.additionalProperty)}\``;
+    const known = Object.keys((error.parentSchema?.properties as object | undefined) ?? {});
+    const option = String(error.params.additionalProperty);
+    return `${where}: unknown option \`${option}\`.${didYouMean(option, known)}`;
   }
   if (error.keyword === 'enum') {
-    return `${where}: ${error.message} (${(error.params.allowedValues as unknown[]).join(', ')})`;
+    const allowed = (error.params.allowedValues as unknown[]).map(String);
+    return `${where}: ${error.message} (${allowed.join(', ')}).${didYouMean(String(error.data), allowed)}`;
   }
   return `${where}: ${error.message}`;
 }
 
+/** Readable, de-duplicated schema errors. `if` errors only repeat what their branch already said. */
 function shapeErrors(errors: ErrorObject[] | null | undefined): string[] {
   const relevant = (errors ?? []).filter((e) => e.keyword !== 'if');
   return [...new Set(relevant.map(describeError))];
@@ -35,6 +48,7 @@ export function metricName(metric: MetricConfig): string {
   return metric.type;
 }
 
+/** Rules that span several fields of a suite, which JSON Schema cannot express clearly. */
 function checkSuite(suite: SuiteConfig, config: Config): string[] {
   const problems: string[] = [];
   const at = `suite "${suite.name}"`;
@@ -138,6 +152,7 @@ export function validateConfig(raw: unknown): Config {
   return config;
 }
 
+/** Parses YAML text and validates it. `source` is only used in error messages. */
 export function parseConfig(text: string, source = 'config'): Config {
   let raw: unknown;
   try {
@@ -148,14 +163,21 @@ export function parseConfig(text: string, source = 'config'): Config {
   return validateConfig(raw);
 }
 
+/** Accepts `.yml` where `.yaml` was asked for, and the reverse. */
+function findConfig(absolute: string): string {
+  if (existsSync(absolute)) return absolute;
+  const { dir, name, ext } = path.parse(absolute);
+  const twin = path.join(dir, `${name}${ext === '.yml' ? '.yaml' : '.yml'}`);
+  if (/^\.ya?ml$/.test(ext) && existsSync(twin)) return twin;
+  throw new ConfigError(
+    `No config file at ${absolute}. Run \`${NPX} init\` to create a starter, or point \`config\` at yours.`,
+  );
+}
+
+/** Reads and validates a config file. Paths inside it are resolved from its own folder. */
 export function loadConfig(configPath: string): LoadedConfig {
-  const absolute = path.resolve(configPath);
-  let text: string;
-  try {
-    text = readFileSync(absolute, 'utf8');
-  } catch (error) {
-    throw new ConfigError(`Could not read config ${absolute}: ${errorMessage(error)}`);
-  }
+  const absolute = findConfig(path.resolve(configPath));
+  const text = readTextFile(absolute, 'config');
   return { config: parseConfig(text, absolute), path: absolute, dir: path.dirname(absolute) };
 }
 

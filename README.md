@@ -1,20 +1,28 @@
-# errorbar
+<div align="center">
 
-**An LLM eval regression gate for pull requests. It fails the build only when quality drops by more than the noise can explain.**
+<img src="assets/icon.png" alt="evalfence icon" width="112" height="112">
 
-[![ci](https://github.com/jaig-eye/errorbar/actions/workflows/ci.yml/badge.svg)](https://github.com/jaig-eye/errorbar/actions/workflows/ci.yml)
+# evalfence
+
+**Fail a pull request only when your AI's quality really dropped, not when the scores wobbled.**
+
+[![ci](https://github.com/jaig-eye/evalfence/actions/workflows/ci.yml/badge.svg)](https://github.com/jaig-eye/evalfence/actions/workflows/ci.yml)
+[![codeql](https://github.com/jaig-eye/evalfence/actions/workflows/codeql.yml/badge.svg)](https://github.com/jaig-eye/evalfence/actions/workflows/codeql.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![node](https://img.shields.io/badge/node-%E2%89%A520.19-339933.svg)](package.json)
 
-errorbar runs your prompt or RAG eval suite on every pull request, compares it with the same
-suite on your main branch, and posts what changed. It does not ask "is the average above 0.80?"
-That question flakes: LLM outputs are noisy, so a fixed threshold either fails at random until
-people stop trusting it, or sits low enough to let real regressions through.
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Usage](#usage) · [Action](#action-reference) · [CLI](#cli-reference) · [Docs](#documentation)
 
-Instead it asks "did quality drop by more than run-to-run noise explains?", and it tells you how
-big a drop your suite is able to detect at all.
+</div>
+
+evalfence is regression testing for LLM evals: a GitHub Action and CLI that runs your prompt or RAG
+eval suite on every pull request, compares it with the same suite on your main branch, and posts what changed. LLM outputs are noisy,
+so a fixed threshold such as "average above 0.80" either fails at random or lets real drops through.
+evalfence puts a confidence interval around the change, and tells you how big a drop your suite is
+able to detect at all.
 
 ```text
-errorbar ❌ regression in support-bot › helpfulness
+evalfence ❌ regression in support-bot › helpfulness
 
 | metric       | base  | head  | Δ (95% CI)              | verdict         |
 |--------------|------:|------:|------------------------:|-----------------|
@@ -26,6 +34,8 @@ errorbar ❌ regression in support-bot › helpfulness
 ▸ Biggest drops (input, before, after)   ▸ Flaky cases   ▸ Dataset changes
 ```
 
+## Features
+
 - **No account, no SaaS.** It runs in your workflow with your own model keys. Anthropic, any OpenAI-compatible endpoint (OpenAI, Azure, Groq, OpenRouter, Ollama, vLLM) and your own pipeline in any language.
 - **Honest about noise.** Several trials per case, a confidence interval around every change, and a verdict of *inconclusive* when the suite is too small to tell. That is never reported as a pass.
 - **Prompts and RAG.** Exact-match and regex checks, JSON validity, retrieval metrics (recall@k, MRR) and LLM-judge rubrics, including faithfulness and answer relevance.
@@ -36,16 +46,18 @@ errorbar ❌ regression in support-bot › helpfulness
 1. **Scaffold a project** (a config, a small dataset, a prompt and a workflow):
 
    ```bash
-   npx github:jaig-eye/errorbar init
+   npx github:jaig-eye/evalfence init
    ```
 
    Add `--mock` to get a version that runs with no API key.
 
-2. **Add your key** as a repository secret, for example `ANTHROPIC_API_KEY`.
+2. **Add your key** as a repository secret, for example `ANTHROPIC_API_KEY`. To try it on your
+   computer first, set the same variable in your shell and run
+   `npx github:jaig-eye/evalfence check`: it finds setup mistakes without calling a model.
 
 3. **Commit it and push to `main`.** That first run becomes the baseline.
 
-4. **Open a pull request that changes a prompt.** errorbar runs the suite, finds the baseline from `main`, and comments with the result. A regression fails the check.
+4. **Open a pull request that changes a prompt.** evalfence runs the suite, finds the baseline from `main`, and comments with the result. A regression fails the check.
 
 The workflow it writes:
 
@@ -64,28 +76,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: jaig-eye/errorbar@v0   # pin a full commit SHA in production
+      - uses: jaig-eye/evalfence@v0   # pin a full commit SHA in production
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
 
-Try it without any setup: [`examples/support-bot`](examples/support-bot) (a prompt) and
+### Try it offline
+
+[`examples/support-bot`](examples/support-bot) (a prompt) and
 [`examples/rag-python`](examples/rag-python) (a RAG pipeline) both run offline.
 
 ```bash
-npx github:jaig-eye/errorbar run --config examples/support-bot/errorbar.yaml
+npx github:jaig-eye/evalfence run --config examples/support-bot/evalfence.yaml
 ```
 
-## How a verdict is decided
+## How it works
 
-For each metric, errorbar averages each case's trials, takes the difference between the pull
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
+    <img src="assets/how-it-works-light.svg" alt="The pull request and main are scored on the same cases, compared case by case, and the 95% confidence interval of the change decides between regression, inconclusive, pass and improved." width="800">
+  </picture>
+</p>
+
+For each metric, evalfence averages each case's trials, takes the difference between the pull
 request and the baseline *on the same cases*, and builds a 95% confidence interval around the
 mean difference by resampling **cases** (not trials, which would make the interval too narrow).
 
 | Verdict | Meaning | Build |
 |---|---|---|
 | ❌ **regression** | A drop that is statistically real and at least `max_drop` (default 0.03). | fails |
-| ⚠️ **inconclusive** | The interval is too wide to rule out a drop of `max_drop`. The suite is too small or too noisy to say. | warns (configurable) |
+| ⚠️ **inconclusive** | The interval is too wide to rule out a drop of `max_drop`, or there are fewer than 10 paired cases. The suite is too small or too noisy to say. | warns (configurable) |
 | ✓ **pass** | The interval rules out any drop bigger than `max_drop`. | passes |
 | 🟢 **improved** | The whole interval is above zero. | passes |
 
@@ -97,10 +118,27 @@ regression is reported as inconclusive with the reason, rather than blamed on yo
 
 The details, and the simulations behind the numbers, are in [docs/methodology.md](docs/methodology.md).
 
-## Configuration
+### Is the maths right?
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/false-alarms-dark.svg">
+    <img src="assets/false-alarms-light.svg" alt="False alarm rate in simulation: evalfence 2.85%, treating every trial as independent 11.9%, against a 2.5% target." width="800">
+  </picture>
+</p>
+
+Here a change helps some cases and hurts others, but average quality stays the same. evalfence
+raises a false alarm about as often as it should. Counting every trial as separate evidence, a
+common shortcut, does so about four times as often. Both were measured with `max_drop: 0`; the
+default of 0.03 is more forgiving. These are simulated scores, not a promise about your data; the setup is in
+[docs/methodology.md](docs/methodology.md).
+
+## Usage
+
+### Configuration
 
 ```yaml
-# errorbar.yaml
+# evalfence.yaml
 version: 1
 
 defaults:
@@ -127,13 +165,13 @@ suites:
 ```
 
 Editors that understand JSON Schema can autocomplete this file:
-`# yaml-language-server: $schema=https://raw.githubusercontent.com/jaig-eye/errorbar/main/schema/errorbar.schema.json`.
+`# yaml-language-server: $schema=https://raw.githubusercontent.com/jaig-eye/evalfence/main/schema/evalfence.schema.json`.
 Every option is in [docs/config.md](docs/config.md).
 
 ### Test a RAG pipeline
 
-Point errorbar at the pipeline you already have, in any language. It is started once and kept
-running; errorbar writes one JSON line per request to its stdin and reads one back from stdout.
+Point evalfence at the pipeline you already have, in any language. It is started once and kept
+running; evalfence writes one JSON line per request to its stdin and reads one back from stdout.
 
 ```yaml
 suites:
@@ -180,43 +218,54 @@ suites:
 Give `input_hash` a value that changes when a case's question or reference changes, so edited
 cases are left out of the comparison instead of counted as a regression.
 
-## The Action
+## Action reference
 
 ```yaml
-- uses: jaig-eye/errorbar@v0
+- uses: jaig-eye/evalfence@v0
   with:
-    config: errorbar.yaml
+    config: evalfence.yaml
 ```
 
 | Input | Default | |
 |---|---|---|
-| `config` | `errorbar.yaml` | Path to the config. |
+| `config` | `evalfence.yaml` | Path to the config. |
 | `working-directory` | `.` | Where `config` is resolved from. |
 | `suite` | all | Run only this suite. |
 | `baseline` | `artifact` | `artifact` (latest successful run on the base branch), `file` (`baseline-path`), or `none`. |
 | `baseline-branch` | PR base | Branch the baseline comes from. |
-| `artifact-name` | `errorbar-results` | Name of the results artifact. |
+| `artifact-name` | `evalfence-results` | Name of the results artifact. |
 | `artifact-retention-days` | `30` | Baselines older than this are gone. |
 | `comment` | `true` | Post and update one pull request comment. |
-| `comment-tag` | | Keeps two errorbar jobs on one pull request from sharing a comment. |
+| `comment-tag` | | Keeps two evalfence jobs on one pull request from sharing a comment. |
 | `on-missing-secrets` | `auto` | `auto` skips on fork pull requests and fails elsewhere. |
 | `github-token` | `github.token` | |
 
 Outputs: `verdict` (`pass`, `warn`, `fail`, `error`, `no_baseline`, `recorded`, `skipped`),
 `results-path`, `report-path`. The report is also written to the job summary.
 
-## The CLI
+## CLI reference
 
 ```bash
-npx github:jaig-eye/errorbar run --config errorbar.yaml        # run the suites, write .errorbar/results.json
-npx github:jaig-eye/errorbar run --baseline base.json          # ...and compare, exit 1 on a regression
-npx github:jaig-eye/errorbar compare base.json head.json       # compare two results files
-npx github:jaig-eye/errorbar import scores.jsonl --suite name  # turn another tool's scores into a results file
-npx github:jaig-eye/errorbar init                              # scaffold a project
+npx github:jaig-eye/evalfence check                              # check config, data and keys; no model calls
+npx github:jaig-eye/evalfence run --config evalfence.yaml        # run the suites, write .evalfence/results.json
+npx github:jaig-eye/evalfence run --baseline base.json          # ...and compare, exit 1 on a regression
+npx github:jaig-eye/evalfence compare base.json head.json       # compare two results files
+npx github:jaig-eye/evalfence import scores.jsonl --suite name  # turn another tool's scores into a results file
+npx github:jaig-eye/evalfence init                              # scaffold a project
 ```
 
 Exit codes: `0` no regression, `1` regression, `2` the run itself was broken (bad config,
 missing key, too many errored trials). A broken run is never reported as a verdict.
+
+## Troubleshooting
+
+| You see | Do this |
+|---|---|
+| `Missing API key` | Set the variable it names in your shell. On GitHub, add a repository secret and pass it to the step under `env:`. |
+| `too many errored trials` | Read the *Most common error* line under it. 401 is a wrong key, 404 is usually a wrong model name. |
+| The judge's model rejects `temperature` | Set `temperature: null` on the judge. |
+| `No baseline yet` on every pull request | The workflow must also run on `push` to your base branch, and succeed there once. If your branch is not `main`, change `branches: [main]`. |
+| Everything is *inconclusive* | Add cases. The report says about how many you need. |
 
 ## How it compares
 
@@ -224,24 +273,26 @@ As of October 2026, from each project's public documentation. Corrections are we
 
 | | Gate | Baseline from your main branch | Needs a vendor account |
 |---|---|---|---|
-| **errorbar** | Statistical comparison with a confidence interval, plus a power readout | Yes, by default | No |
+| **evalfence** | Statistical comparison with a confidence interval, plus a power readout | Yes, by default | No |
 | promptfoo (`promptfoo-action`) | Fixed pass-rate threshold; repeats counted k-of-n | No: it evaluates the current checkout | No |
 | DeepEval | Per-metric thresholds in pytest | No | Optional (Confident AI) |
 | Braintrust (`eval-action`) | Compares with a baseline experiment | Yes, as a Braintrust experiment | Yes |
 | Inspect AI | None built in; error bars within a single run | No | No |
 
-These are good tools and errorbar does not replace them. The point is the gate: they are
-mostly built to *run* evals, and errorbar is built to decide whether a change made things
-worse. You can keep scoring with them and gate their scores with errorbar through
+These are good tools and evalfence does not replace them. The point is the gate: they are
+mostly built to *run* evals, and evalfence is built to decide whether a change made things
+worse. You can keep scoring with them and gate their scores with evalfence through
 [the import](#gate-results-from-another-tool).
 
-## Limits
+## Limitations
 
 - **It can only see what your dataset covers.** A regression on questions you never wrote down is invisible. Add cases when you find a failure in production.
-- **An LLM judge is a measuring instrument with its own error.** errorbar keeps the judge at temperature 0, flags judge model changes, and refuses to compare scores from a changed rubric. It does not yet calibrate the judge against human labels; see the [roadmap](ROADMAP.md).
+- **An LLM judge is a measuring instrument with its own error.** evalfence runs the judge at temperature 0 unless you set one, flags judge model changes, and refuses to compare scores from a changed rubric. It does not yet calibrate the judge against human labels; see the [roadmap](ROADMAP.md).
 - **Small suites detect only big drops.** The report prints the smallest drop your suite can reliably catch. If that number is bigger than the drops you care about, add cases.
-- **The gate settings come from the pull request.** Someone who can edit `errorbar.yaml` can loosen it. Protect it with CODEOWNERS and required review; see [docs/security.md](docs/security.md).
+- **The gate settings come from the pull request.** Someone who can edit `evalfence.yaml` can loosen it. Protect it with CODEOWNERS and required review; see [docs/security.md](docs/security.md).
 - **Results are only comparable when the pipeline around the model is stable.** Changing the dataset row is handled; changing a judge or metric definition is detected and not compared.
+- **It compares two runs, so a slow slide gets through.** Five pull requests that each lose 0.02 are never reported as a regression, because each is under `max_drop`. Compare against an older saved baseline now and then.
+- **Removed cases and metrics do not fail the build.** The report lists them, but the build stays green. Review changes to the dataset and config like code.
 
 ## Documentation
 
@@ -259,7 +310,7 @@ the statistics, the calibration tests are the thing that has to keep passing.
 
 The method follows the ideas in Evan Miller's [*Adding Error Bars to Evals*](https://arxiv.org/abs/2411.00640)
 (2024): treat an eval as an experiment, pair comparisons on the same questions, account for
-clustered observations, and plan with power analysis. errorbar uses a case-level bootstrap
+clustered observations, and plan with power analysis. evalfence uses a case-level bootstrap
 where the paper uses analytic standard errors.
 
 ## License

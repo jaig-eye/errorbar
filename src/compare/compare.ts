@@ -1,3 +1,4 @@
+import { commonError, errorRate, isBroken } from '../results/errors';
 import { mean, pairedBootstrap } from '../stats/bootstrap';
 import {
   type CaseResult,
@@ -8,6 +9,7 @@ import {
   type SuiteResult,
   type Usage,
 } from '../types';
+import { inlineSafe } from '../util/text';
 import { evaluateFamily, type TestInput, type Verdict } from './verdict';
 
 export type RowVerdict = Verdict | 'not_gated' | 'not_comparable';
@@ -109,6 +111,7 @@ function describeModels(models: readonly string[]): string {
   return models.join(', ');
 }
 
+/** Explains a model change nobody asked for: same alias, different model behind it. */
 function targetDrift(base: SuiteResult, head: SuiteResult): string | null {
   if (!base.target_model || base.target_model !== head.target_model) return null;
   if (base.models.length === 0 || head.models.length === 0) return null;
@@ -126,6 +129,7 @@ function judgeDrift(base: MetricMeta, head: MetricMeta): string | null {
   return `the judge model behind \`${head.judge_model}\` changed (${describeModels(baseModels)} → ${describeModels(headModels)})`;
 }
 
+/** Cases whose own trials disagree by at least `flaky_threshold` on a gated metric. */
 function flakyCases(suite: SuiteResult, gate: GateSettings): FlakyCase[] {
   const found: FlakyCase[] = [];
   const gatedMetrics = Object.entries(suite.metrics).filter(([, meta]) => meta.gate);
@@ -186,7 +190,7 @@ function baseSuiteComparison(head: SuiteResult, gate: GateSettings): SuiteCompar
     flaky_cases: new Set(flaky.map((f) => f.case_id)).size,
     usage: head.usage,
     duration_ms: head.duration_ms,
-    error_rate: head.errors.trials > 0 ? head.errors.errored / head.errors.trials : 0,
+    error_rate: errorRate(head),
     errored: false,
     notes: [],
   };
@@ -201,6 +205,7 @@ function headOnlyRows(head: SuiteResult, gate: GateSettings, note: string): Metr
   }));
 }
 
+/** Matches cases and metrics across the two runs, and queues every gated metric for a test. */
 function pairSuite(
   base: SuiteResult,
   head: SuiteResult,
@@ -229,6 +234,15 @@ function pairSuite(
     suite.notes.push(
       'trials is 1, so run-to-run noise cannot be measured. That is fine for a pipeline that never varies; use 3 or more for anything that samples a model.',
     );
+  }
+
+  // A metric that disappears cannot regress, so say so instead of quietly checking less.
+  for (const [metric, meta] of Object.entries(base.metrics)) {
+    if (meta.gate && !head.metrics[metric]) {
+      suite.notes.push(
+        `\`${inlineSafe(metric)}\` was checked in the baseline but is missing from this run.`,
+      );
+    }
   }
 
   for (const [metric, meta] of Object.entries(head.metrics)) {
@@ -298,6 +312,7 @@ function pairSuite(
   return suite;
 }
 
+/** Records the worst per-case drops, so a reader can see what got worse. */
 function fillMovers(item: Pending): void {
   if (item.row.verdict !== 'regression' && item.row.verdict !== 'inconclusive') return;
   const worst = item.paired
@@ -396,7 +411,10 @@ export function compare(
   });
 
   for (const suite of suites) {
-    suite.errored = suite.status !== 'removed' && suite.error_rate > gate.max_error_rate;
+    const result = head.suites.find((s) => s.name === suite.name);
+    suite.errored = result !== undefined && isBroken(result, gate.max_error_rate);
+    const problem = result && commonError(result);
+    if (problem) suite.notes.push(`Most common error: \`${problem}\``);
   }
 
   const rows = suites.flatMap((s) => s.rows);

@@ -1,5 +1,5 @@
 import { ProviderError } from '../errors';
-import { errorMessage, sleep as realSleep, truncate } from '../util/text';
+import { errorMessage, sleep as realSleep, scrubSecrets, truncate } from '../util/text';
 
 export interface HttpDeps {
   fetch: typeof fetch;
@@ -26,14 +26,6 @@ export interface PostOptions {
 
 const RETRYABLE = new Set([408, 409, 425, 429]);
 const MAX_WAIT_MS = 60_000;
-
-function scrub(text: string, secrets: string[]): string {
-  let out = text;
-  for (const secret of secrets) {
-    if (secret.length >= 8) out = out.split(secret).join('[redacted]');
-  }
-  return out;
-}
 
 function retryAfterMs(header: string | null): number | undefined {
   if (!header) return undefined;
@@ -62,14 +54,14 @@ export async function postJson(options: PostOptions, deps: HttpDeps): Promise<un
 
       const text = await response.text().catch(() => '');
       lastStatus = response.status;
-      lastProblem = `${options.label} API error ${response.status}: ${scrub(truncate(text, 300), options.secrets)}`;
+      lastProblem = `${options.label} API error ${response.status}: ${truncate(scrubSecrets(text, options.secrets), 300)}`;
       const retryable = RETRYABLE.has(response.status) || response.status >= 500;
       if (!retryable) throw new ProviderError(lastProblem, response.status);
       waitMs = retryAfterMs(response.headers.get('retry-after')) ?? waitMs;
     } catch (error) {
       if (error instanceof ProviderError) throw error;
       lastStatus = undefined;
-      lastProblem = `${options.label} request failed: ${scrub(errorMessage(error), options.secrets)}`;
+      lastProblem = `${options.label} request failed: ${scrubSecrets(errorMessage(error), options.secrets)}`;
     }
     if (attempt < options.maxRetries) await deps.sleep(waitMs);
   }

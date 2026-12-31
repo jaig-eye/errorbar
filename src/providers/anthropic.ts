@@ -9,6 +9,7 @@ interface AnthropicResponse {
   usage?: { input_tokens?: number; output_tokens?: number };
 }
 
+/** Anthropic's Messages API. */
 export function anthropicProvider(
   config: ProviderConfig,
   apiKey: string,

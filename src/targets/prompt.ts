@@ -1,14 +1,14 @@
-import { readFileSync } from 'node:fs';
 import type { PromptTargetConfig, ProviderConfig } from '../config/types';
 import type { DatasetRow } from '../dataset';
 import { ConfigError } from '../errors';
 import type { Provider } from '../providers/types';
+import { readTextFile } from '../util/files';
 import { shortHash } from '../util/hash';
-import { errorMessage } from '../util/text';
 import type { Target } from './types';
 
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}/g;
 
+/** Follows a dotted name such as `user.city` into the case's vars. */
 function lookup(vars: Record<string, unknown>, dotted: string): unknown {
   let value: unknown = vars;
   for (const part of dotted.split('.')) {
@@ -31,14 +31,6 @@ export function renderTemplate(template: string, vars: Record<string, unknown>):
   });
 }
 
-function readText(file: string, what: string): string {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch (error) {
-    throw new ConfigError(`Could not read the ${what} ${file}: ${errorMessage(error)}`);
-  }
-}
-
 export interface PromptTargetInput {
   config: PromptTargetConfig;
   provider: ProviderConfig;
@@ -49,9 +41,12 @@ export interface PromptTargetInput {
   client: Provider;
 }
 
+/** A target that fills a prompt template from each case and sends it to a model. */
 export function createPromptTarget(input: PromptTargetInput): Target {
-  const template = readText(input.promptPath, 'prompt file');
-  const system = input.systemPath ? readText(input.systemPath, 'system prompt file') : undefined;
+  const template = readTextFile(input.promptPath, 'prompt file');
+  const system = input.systemPath
+    ? readTextFile(input.systemPath, 'system prompt file')
+    : undefined;
 
   // Fail before spending anything if the prompt cannot be filled for some case.
   const needed = [...placeholders(template), ...(system ? placeholders(system) : [])];

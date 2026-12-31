@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest something errorbar should do
+description: Suggest something evalfence should do
 labels: [enhancement]
 body:
   - type: textarea
@@ -12,7 +12,7 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: What would you like errorbar to do?
+      label: What would you like evalfence to do?
   - type: textarea
     id: alternatives
     attributes:

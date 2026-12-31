@@ -1,5 +1,5 @@
-import { createRequire as __eb_createRequire } from 'node:module';
-const require = __eb_createRequire(import.meta.url);
+import { createRequire as __ef_createRequire } from 'node:module';
+const require = __ef_createRequire(import.meta.url);
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -74746,7 +74746,7 @@ var require_light = __commonJS({
 });
 
 // src/action/main.ts
-import { mkdirSync as mkdirSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync7, mkdirSync as mkdirSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import os7 from "node:os";
 import path8 from "node:path";
 
@@ -80135,6 +80135,78 @@ function getOctokit(token, options, ...additionalPlugins) {
   return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 
+// src/util/text.ts
+function truncate(text, max) {
+  if (text.length <= max) return text;
+  return `${text.slice(0, Math.max(0, max - 1))}\u2026`;
+}
+function truncateMiddle(text, max) {
+  if (text.length <= max) return text;
+  const head = Math.floor(max / 3);
+  return `${text.slice(0, head)} \u2026 ${text.slice(-(max - head - 3))}`;
+}
+function inlineSafe(text) {
+  return text.replace(/`/g, "'").replace(/\s+/g, " ").trim();
+}
+function scrubSecrets(text, secrets) {
+  let out = text;
+  for (const secret of secrets) {
+    if (secret.length >= 8) out = out.split(secret).join("[redacted]");
+  }
+  return out;
+}
+function errorMessage(error2) {
+  if (error2 instanceof Error) return error2.message;
+  return String(error2);
+}
+function sleep(ms) {
+  return new Promise((resolve2) => setTimeout(resolve2, ms));
+}
+function compilePatterns(patterns, what) {
+  return patterns.map((pattern) => {
+    try {
+      return new RegExp(pattern, "g");
+    } catch (error2) {
+      throw new Error(
+        `${what}: invalid regular expression ${JSON.stringify(pattern)} (${errorMessage(error2)})`
+      );
+    }
+  });
+}
+function redact(text, patterns) {
+  let out = text;
+  for (const pattern of patterns) out = out.replace(pattern, "[redacted]");
+  return out;
+}
+function longestBacktickRun(text) {
+  let longest = 0;
+  for (const match of text.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
+  return longest;
+}
+function fenced(text) {
+  const fence = "`".repeat(Math.max(3, longestBacktickRun(text) + 1));
+  return `${fence}text
+${text}
+${fence}`;
+}
+
+// src/results/errors.ts
+function errorRate(suite) {
+  return suite.errors.trials > 0 ? suite.errors.errored / suite.errors.trials : 0;
+}
+function isBroken(suite, maxErrorRate) {
+  return errorRate(suite) > maxErrorRate;
+}
+function commonError(suite) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const trial of suite.cases.flatMap((c) => c.trials)) {
+    const messages = trial.error ? [trial.error] : Object.values(trial.metric_errors ?? {});
+    for (const message of messages) counts.set(message, (counts.get(message) ?? 0) + 1);
+  }
+  const [top] = [...counts].sort(([, a], [, b]) => b - a);
+  return top && inlineSafe(top[0]);
+}
+
 // src/stats/rng.ts
 function seedFrom(text) {
   let hash = 2166136261;
@@ -80218,7 +80290,7 @@ var DEFAULT_GATE = {
   max_drop: 0.03,
   on_inconclusive: "warn",
   bootstrap: 1e4,
-  seed: "errorbar",
+  seed: "evalfence",
   min_cases: 10,
   max_error_rate: 0.1,
   flaky_threshold: 0.5
@@ -80424,7 +80496,7 @@ function baseSuiteComparison(head, gate) {
     flaky_cases: new Set(flaky.map((f) => f.case_id)).size,
     usage: head.usage,
     duration_ms: head.duration_ms,
-    error_rate: head.errors.trials > 0 ? head.errors.errored / head.errors.trials : 0,
+    error_rate: errorRate(head),
     errored: false,
     notes: []
   };
@@ -80458,6 +80530,13 @@ function pairSuite(base, head, gate, pending) {
     suite.notes.push(
       "trials is 1, so run-to-run noise cannot be measured. That is fine for a pipeline that never varies; use 3 or more for anything that samples a model."
     );
+  }
+  for (const [metric, meta] of Object.entries(base.metrics)) {
+    if (meta.gate && !head.metrics[metric]) {
+      suite.notes.push(
+        `\`${inlineSafe(metric)}\` was checked in the baseline but is missing from this run.`
+      );
+    }
   }
   for (const [metric, meta] of Object.entries(head.metrics)) {
     const baseMeta = base.metrics[metric];
@@ -80602,7 +80681,10 @@ function compare(base, head, overrides = {}) {
     fillMovers(item);
   });
   for (const suite of suites) {
-    suite.errored = suite.status !== "removed" && suite.error_rate > gate.max_error_rate;
+    const result = head.suites.find((s) => s.name === suite.name);
+    suite.errored = result !== void 0 && isBroken(result, gate.max_error_rate);
+    const problem = result && commonError(result);
+    if (problem) suite.notes.push(`Most common error: \`${problem}\``);
   }
   const rows = suites.flatMap((s) => s.rows);
   const hasRegression = rows.some((r) => r.verdict === "regression");
@@ -80627,15 +80709,15 @@ function compare(base, head, overrides = {}) {
 // src/config/load.ts
 var import_ajv = __toESM(require_ajv(), 1);
 var import_yaml = __toESM(require_dist(), 1);
-import { readFileSync as readFileSync2 } from "node:fs";
+import { existsSync as existsSync3 } from "node:fs";
 import path from "node:path";
 
-// schema/errorbar.schema.json
-var errorbar_schema_default = {
+// schema/evalfence.schema.json
+var evalfence_schema_default = {
   $schema: "http://json-schema.org/draft-07/schema#",
-  $id: "https://raw.githubusercontent.com/jaig-eye/errorbar/main/schema/errorbar.schema.json",
-  title: "errorbar config",
-  description: "Configuration for errorbar, an LLM eval regression gate for pull requests.",
+  $id: "https://raw.githubusercontent.com/jaig-eye/evalfence/main/schema/evalfence.schema.json",
+  title: "evalfence config",
+  description: "Configuration for evalfence, an LLM eval regression gate for pull requests.",
   type: "object",
   additionalProperties: false,
   required: ["version", "suites"],
@@ -80675,7 +80757,7 @@ var errorbar_schema_default = {
           type: "integer",
           minimum: 1,
           maximum: 50,
-          description: "Times each case is run. 3 or more lets errorbar see run-to-run noise."
+          description: "Times each case is run. 3 or more lets evalfence see run-to-run noise."
         },
         concurrency: { type: "integer", minimum: 1, maximum: 64 },
         provider: {
@@ -80714,7 +80796,10 @@ var errorbar_schema_default = {
           maximum: 2e5,
           description: "Bootstrap resamples. Default 10000."
         },
-        seed: { type: "string", description: "Makes verdicts repeatable. Default errorbar." },
+        seed: {
+          type: "string",
+          description: "Makes verdicts repeatable. Default evalfence."
+        },
         min_cases: {
           type: "integer",
           minimum: 2,
@@ -81074,7 +81159,7 @@ var MissingSecretError = class extends ConfigError {
   variables;
   constructor(variables) {
     super(
-      `Missing API key: set ${variables.map((v) => `\`${v}\``).join(", ")} in the environment of the job.`
+      `Missing API key: ${variables.map((v) => `\`${v}\``).join(", ")} is not set. On your computer, set it in the shell. On GitHub, add it as a repository secret and pass it to the evalfence step under \`env:\`.`
     );
     this.name = "MissingSecretError";
     this.variables = variables;
@@ -81095,45 +81180,57 @@ var BudgetExceededError = class extends Error {
   }
 };
 
-// src/util/text.ts
-function truncate(text, max) {
-  if (text.length <= max) return text;
-  return `${text.slice(0, Math.max(0, max - 1))}\u2026`;
+// src/util/files.ts
+import { readFileSync as readFileSync2 } from "node:fs";
+function describeFileError(error2) {
+  switch (error2?.code) {
+    case "ENOENT":
+      return "the file does not exist";
+    case "EISDIR":
+      return "it is a folder, not a file";
+    case "EACCES":
+    case "EPERM":
+      return "permission denied";
+    default:
+      return errorMessage(error2);
+  }
 }
-function errorMessage(error2) {
-  if (error2 instanceof Error) return error2.message;
-  return String(error2);
+function readTextFile(file, what) {
+  try {
+    return readFileSync2(file, "utf8").replace(/^\uFEFF/, "");
+  } catch (error2) {
+    throw new ConfigError(`Could not read the ${what} ${file}: ${describeFileError(error2)}`);
+  }
 }
-function sleep(ms) {
-  return new Promise((resolve2) => setTimeout(resolve2, ms));
-}
-function compilePatterns(patterns, what) {
-  return patterns.map((pattern) => {
-    try {
-      return new RegExp(pattern, "g");
-    } catch (error2) {
-      throw new Error(
-        `${what}: invalid regular expression ${JSON.stringify(pattern)} (${errorMessage(error2)})`
-      );
+
+// src/util/suggest.ts
+function editDistance(a, b) {
+  let beforePrevious = [];
+  let previous = Array.from({ length: b.length + 1 }, (_2, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const replace = previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1);
+      let best = Math.min(replace, previous[j] + 1, current[j - 1] + 1);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        best = Math.min(best, beforePrevious[j - 2] + 1);
+      }
+      current.push(best);
     }
-  });
+    beforePrevious = previous;
+    previous = current;
+  }
+  return previous[b.length];
 }
-function redact(text, patterns) {
-  let out = text;
-  for (const pattern of patterns) out = out.replace(pattern, "[redacted]");
-  return out;
+function didYouMean(input, known) {
+  const [best] = known.map((word) => ({ word, distance: editDistance(input.toLowerCase(), word.toLowerCase()) })).sort((a, b) => a.distance - b.distance);
+  if (!best || best.distance > Math.min(2, Math.floor(best.word.length / 2))) return "";
+  return ` Did you mean "${best.word}"?`;
 }
-function longestBacktickRun(text) {
-  let longest = 0;
-  for (const match of text.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
-  return longest;
-}
-function fenced(text) {
-  const fence = "`".repeat(Math.max(3, longestBacktickRun(text) + 1));
-  return `${fence}text
-${text}
-${fence}`;
-}
+
+// src/version.ts
+var VERSION7 = "0.1.0";
+var NPX = "npx github:jaig-eye/evalfence";
 
 // src/config/resolve.ts
 function targetProvider(suite, config) {
@@ -81175,17 +81272,33 @@ function requiredSecrets(config, env = process.env) {
   }
   return [...missing];
 }
+function secretValues(config, env) {
+  const names = /* @__PURE__ */ new Set(["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]);
+  for (const provider of providersInUse(config)) {
+    if (provider.api_key_env) names.add(provider.api_key_env);
+  }
+  return [...names].flatMap((name) => env[name] ?? []);
+}
 
 // src/config/load.ts
-var ajv = new import_ajv.Ajv({ allErrors: true, strict: true, strictTypes: false, allowUnionTypes: true });
-var validateShape = ajv.compile(errorbar_schema_default);
+var ajv = new import_ajv.Ajv({
+  allErrors: true,
+  strict: true,
+  strictTypes: false,
+  allowUnionTypes: true,
+  verbose: true
+});
+var validateShape = ajv.compile(evalfence_schema_default);
 function describeError(error2) {
   const where2 = error2.instancePath || "(top level)";
   if (error2.keyword === "additionalProperties") {
-    return `${where2}: unknown option \`${String(error2.params.additionalProperty)}\``;
+    const known = Object.keys(error2.parentSchema?.properties ?? {});
+    const option = String(error2.params.additionalProperty);
+    return `${where2}: unknown option \`${option}\`.${didYouMean(option, known)}`;
   }
   if (error2.keyword === "enum") {
-    return `${where2}: ${error2.message} (${error2.params.allowedValues.join(", ")})`;
+    const allowed = error2.params.allowedValues.map(String);
+    return `${where2}: ${error2.message} (${allowed.join(", ")}).${didYouMean(String(error2.data), allowed)}`;
   }
   return `${where2}: ${error2.message}`;
 }
@@ -81300,14 +81413,18 @@ function parseConfig(text, source = "config") {
   }
   return validateConfig(raw);
 }
+function findConfig(absolute) {
+  if (existsSync3(absolute)) return absolute;
+  const { dir, name, ext } = path.parse(absolute);
+  const twin = path.join(dir, `${name}${ext === ".yml" ? ".yaml" : ".yml"}`);
+  if (/^\.ya?ml$/.test(ext) && existsSync3(twin)) return twin;
+  throw new ConfigError(
+    `No config file at ${absolute}. Run \`${NPX} init\` to create a starter, or point \`config\` at yours.`
+  );
+}
 function loadConfig(configPath) {
-  const absolute = path.resolve(configPath);
-  let text;
-  try {
-    text = readFileSync2(absolute, "utf8");
-  } catch (error2) {
-    throw new ConfigError(`Could not read config ${absolute}: ${errorMessage(error2)}`);
-  }
+  const absolute = findConfig(path.resolve(configPath));
+  const text = readTextFile(absolute, "config");
   return { config: parseConfig(text, absolute), path: absolute, dir: path.dirname(absolute) };
 }
 function resolveFrom(loaded, relative) {
@@ -81315,9 +81432,9 @@ function resolveFrom(loaded, relative) {
 }
 
 // src/report/markdown.ts
-var REPORT_MARKER = "<!-- errorbar:report -->";
+var REPORT_MARKER = "<!-- evalfence:report -->";
 function reportMarker(tag) {
-  return tag ? `<!-- errorbar:report:${tag} -->` : REPORT_MARKER;
+  return tag ? `<!-- evalfence:report:${tag} -->` : REPORT_MARKER;
 }
 var MAX_CHARS = 6e4;
 var ICON = {
@@ -81520,7 +81637,7 @@ function renderSuite(suite, comparison) {
   };
 }
 function renderReport(comparison, options = {}) {
-  const heading = `## errorbar ${options.headline ?? `${ICON[comparison.overall]} ${comparison.summary}`}`;
+  const heading = `## evalfence ${options.headline ?? `${ICON[comparison.overall]} ${comparison.summary}`}`;
   const head = [];
   if (options.marker) head.push(reportMarker(options.tag));
   head.push(heading);
@@ -81549,7 +81666,7 @@ function renderReport(comparison, options = {}) {
 }
 
 // src/results/io.ts
-import { mkdirSync, readFileSync as readFileSync3, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path2 from "node:path";
 function parseResults(text, source) {
   let raw;
@@ -81560,11 +81677,11 @@ function parseResults(text, source) {
   }
   const file = raw;
   if (!file || typeof file !== "object" || !Array.isArray(file.suites)) {
-    throw new ConfigError(`${source} is not an errorbar results file`);
+    throw new ConfigError(`${source} is not an evalfence results file`);
   }
   if (file.schema !== RESULTS_SCHEMA_VERSION) {
     throw new ConfigError(
-      `${source} uses results schema ${String(file.schema)}, but this errorbar reads schema ${RESULTS_SCHEMA_VERSION}. Re-run the baseline with the same errorbar version.`
+      `${source} uses results schema ${String(file.schema)}, but this evalfence reads schema ${RESULTS_SCHEMA_VERSION}. Re-run the baseline with the same evalfence version.`
     );
   }
   for (const suite of file.suites) {
@@ -81575,25 +81692,21 @@ function parseResults(text, source) {
   return file;
 }
 function readResults(file) {
-  let text;
-  try {
-    text = readFileSync3(file, "utf8");
-  } catch (error2) {
-    throw new ConfigError(`Could not read ${file}: ${errorMessage(error2)}`);
-  }
+  const text = readTextFile(file, "results file");
   return parseResults(text, file);
 }
-function writeResults(file, results) {
+function writeOutput(file, text) {
   mkdirSync(path2.dirname(path2.resolve(file)), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(results, null, 2)}
+  writeFileSync(file, text);
+}
+function writeResults(file, results) {
+  writeOutput(file, `${JSON.stringify(results, null, 2)}
 `);
 }
 
 // src/runner/run.ts
+import { existsSync as existsSync4 } from "node:fs";
 import path3 from "node:path";
-
-// src/dataset.ts
-import { readFileSync as readFileSync4 } from "node:fs";
 
 // src/util/hash.ts
 import { createHash } from "node:crypto";
@@ -81673,12 +81786,7 @@ function parseDataset(text, source) {
   return rows;
 }
 function loadDataset(file) {
-  let text;
-  try {
-    text = readFileSync4(file, "utf8");
-  } catch (error2) {
-    throw new ConfigError(`Could not read dataset ${file}: ${errorMessage(error2)}`);
-  }
+  const text = readTextFile(file, "dataset");
   return parseDataset(text, file);
 }
 function rowHash(row) {
@@ -81955,13 +82063,6 @@ var defaultHttpDeps = {
 };
 var RETRYABLE = /* @__PURE__ */ new Set([408, 409, 425, 429]);
 var MAX_WAIT_MS = 6e4;
-function scrub(text, secrets) {
-  let out = text;
-  for (const secret of secrets) {
-    if (secret.length >= 8) out = out.split(secret).join("[redacted]");
-  }
-  return out;
-}
 function retryAfterMs(header) {
   if (!header) return void 0;
   const seconds = Number(header);
@@ -81985,14 +82086,14 @@ async function postJson(options, deps) {
       if (response.ok) return await response.json();
       const text = await response.text().catch(() => "");
       lastStatus = response.status;
-      lastProblem = `${options.label} API error ${response.status}: ${scrub(truncate(text, 300), options.secrets)}`;
+      lastProblem = `${options.label} API error ${response.status}: ${truncate(scrubSecrets(text, options.secrets), 300)}`;
       const retryable = RETRYABLE.has(response.status) || response.status >= 500;
       if (!retryable) throw new ProviderError(lastProblem, response.status);
       waitMs = retryAfterMs(response.headers.get("retry-after")) ?? waitMs;
     } catch (error2) {
       if (error2 instanceof ProviderError) throw error2;
       lastStatus = void 0;
-      lastProblem = `${options.label} request failed: ${scrub(errorMessage(error2), options.secrets)}`;
+      lastProblem = `${options.label} request failed: ${scrubSecrets(errorMessage(error2), options.secrets)}`;
     }
     if (attempt < options.maxRetries) await deps.sleep(waitMs);
   }
@@ -82180,7 +82281,6 @@ var CallBudget = class {
 };
 
 // src/results/import.ts
-import { readFileSync as readFileSync5 } from "node:fs";
 function parseLine(text, where2) {
   let raw;
   try {
@@ -82263,12 +82363,7 @@ function importJsonl(text, options) {
   };
 }
 function importFile(file, suite) {
-  let text;
-  try {
-    text = readFileSync5(file, "utf8");
-  } catch (error2) {
-    throw new ConfigError(`Could not read ${file}: ${errorMessage(error2)}`);
-  }
+  const text = readTextFile(file, "scores file");
   return importJsonl(text, { suite, source: file });
 }
 
@@ -82287,7 +82382,7 @@ var Worker = class {
   stderrTail = "";
   start() {
     const { command, cwd, env } = this.spec;
-    const options = { cwd, env: { ...process.env, ...env, ERRORBAR: "1" } };
+    const options = { cwd, env: { ...process.env, ...env, EVALFENCE: "1" } };
     const proc = typeof command === "string" ? spawn(command, { ...options, shell: true }) : spawn(command[0], command.slice(1), options);
     createInterface({ input: proc.stdout }).on("line", (line) => this.onLine(line));
     proc.stderr.on("data", (chunk) => {
@@ -82326,7 +82421,8 @@ var Worker = class {
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pending = void 0;
-    const tail = this.stderrTail.trim();
+    const full = this.stderrTail.length >= STDERR_TAIL;
+    const tail = (full ? this.stderrTail.replace(/^.*\n?/, "") : this.stderrTail).trim();
     pending.reject(new Error(tail ? `${error2.message}. stderr: ${tail}` : error2.message));
   }
   request(payload) {
@@ -82426,7 +82522,6 @@ function createCommandTarget(input) {
 }
 
 // src/targets/prompt.ts
-import { readFileSync as readFileSync6 } from "node:fs";
 var PLACEHOLDER = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}/g;
 function lookup(vars, dotted) {
   let value = vars;
@@ -82447,16 +82542,9 @@ function renderTemplate(template, vars) {
     return typeof value === "string" ? value : JSON.stringify(value);
   });
 }
-function readText(file, what) {
-  try {
-    return readFileSync6(file, "utf8");
-  } catch (error2) {
-    throw new ConfigError(`Could not read the ${what} ${file}: ${errorMessage(error2)}`);
-  }
-}
 function createPromptTarget(input) {
-  const template = readText(input.promptPath, "prompt file");
-  const system = input.systemPath ? readText(input.systemPath, "system prompt file") : void 0;
+  const template = readTextFile(input.promptPath, "prompt file");
+  const system = input.systemPath ? readTextFile(input.systemPath, "system prompt file") : void 0;
   const needed = [...placeholders(template), ...system ? placeholders(system) : []];
   const problems = [];
   for (const row of input.rows) {
@@ -82523,18 +82611,19 @@ async function mapPool(items, limit, fn, shouldStop = () => false) {
   return results;
 }
 
-// src/version.ts
-var VERSION7 = "0.1.0";
-
 // src/runner/run.ts
 var MAX_STORED_OUTPUT = 4e3;
 var MAX_STORED_ERROR = 300;
 function buildTarget(suite, rows, ctx) {
   const target2 = suite.target;
   if (target2?.type === "command") {
+    const cwd = resolveFrom(ctx.loaded, target2.cwd ?? ".");
+    if (!existsSync4(cwd)) {
+      throw new ConfigError(`suite "${suite.name}": the target's cwd ${cwd} does not exist`);
+    }
     return createCommandTarget({
       config: target2,
-      cwd: resolveFrom(ctx.loaded, target2.cwd ?? ".")
+      cwd
     });
   }
   if (target2?.type === "prompt") {
@@ -82551,6 +82640,9 @@ function buildTarget(suite, rows, ctx) {
   }
   throw new ConfigError(`suite "${suite.name}" has no target`);
 }
+function clean(text, ctx) {
+  return redact(scrubSecrets(text, ctx.secrets), ctx.redactors);
+}
 function scoreOf(value) {
   if (value === null || !Number.isFinite(value)) return null;
   return Math.min(1, Math.max(0, value));
@@ -82562,11 +82654,11 @@ async function runTrial(row, trial, target2, metrics, ctx, respond) {
     response = await target2.run({ row, trial });
   } catch (error2) {
     for (const metric of metrics) result.scores[metric.name] = null;
-    result.error = redact(truncate(errorMessage(error2), MAX_STORED_ERROR), ctx.redactors);
+    result.error = truncateMiddle(clean(errorMessage(error2), ctx), MAX_STORED_ERROR);
     return result;
   }
   respond(response);
-  result.output = redact(truncate(response.output, MAX_STORED_OUTPUT), ctx.redactors);
+  result.output = truncate(clean(response.output, ctx), MAX_STORED_OUTPUT);
   result.latency_ms = Math.round(response.latency_ms);
   if (response.contexts) result.context_ids = response.contexts.map((c) => c.id);
   for (const metric of metrics) {
@@ -82577,19 +82669,17 @@ async function runTrial(row, trial, target2, metrics, ctx, respond) {
     } catch (error2) {
       result.scores[metric.name] = null;
       result.metric_errors ??= {};
-      result.metric_errors[metric.name] = redact(
-        truncate(errorMessage(error2), MAX_STORED_ERROR),
-        ctx.redactors
+      result.metric_errors[metric.name] = truncateMiddle(
+        clean(errorMessage(error2), ctx),
+        MAX_STORED_ERROR
       );
     }
   }
   return result;
 }
-async function runSuite(suite, ctx) {
-  const started = performance.now();
+function prepareSuite(suite, ctx) {
   const rows = loadDataset(resolveFrom(ctx.loaded, suite.dataset));
   const trials = ctx.trialsOverride ?? suite.trials ?? ctx.config.defaults?.trials ?? 3;
-  const concurrency = suite.concurrency ?? ctx.config.defaults?.concurrency ?? 4;
   const judgeUsage = emptyUsage();
   const judgeModels = /* @__PURE__ */ new Map();
   const metrics = buildMetrics(suite, ctx.config, {
@@ -82607,6 +82697,12 @@ async function runSuite(suite, ctx) {
     }
   });
   const target2 = buildTarget(suite, rows, ctx);
+  return { suite, rows, trials, metrics, target: target2, judgeUsage, judgeModels };
+}
+async function runSuite(prepared, ctx) {
+  const { suite, rows, trials, metrics, target: target2, judgeUsage, judgeModels } = prepared;
+  const started = performance.now();
+  const concurrency = suite.concurrency ?? ctx.config.defaults?.concurrency ?? 4;
   const targetUsage = emptyUsage();
   const models = /* @__PURE__ */ new Set();
   const tasks = rows.flatMap(
@@ -82643,7 +82739,7 @@ async function runSuite(suite, ctx) {
   const cases = rows.map((row, i) => ({
     id: row.id,
     input_hash: rowHash(row),
-    input: redact(rowInput(row), ctx.redactors),
+    input: clean(rowInput(row), ctx),
     trials: outcomes.slice(i * trials, (i + 1) * trials)
   }));
   const allTrials = cases.flatMap((c) => c.trials);
@@ -82673,7 +82769,7 @@ async function runSuite(suite, ctx) {
     errors: { trials: allTrials.length, errored }
   };
 }
-async function runConfig(options) {
+function prepareRun(options) {
   const { loaded } = options;
   const { config } = loaded;
   const env = options.env ?? process.env;
@@ -82699,24 +82795,31 @@ async function runConfig(options) {
       http: options.http
     },
     redactors: compilePatterns(config.redact ?? [], "redact"),
+    secrets: secretValues(config, env),
     trialsOverride: options.trials,
     log: log2
   };
-  const results = [];
-  for (const suite of suites) {
-    if (suite.results !== void 0) {
+  return {
+    ctx,
+    suites: suites.map((suite) => {
+      if (suite.results === void 0) return { prepared: prepareSuite(suite, ctx) };
       log2(`${suite.name}: importing ${suite.results}`);
-      results.push(importFile(resolveFrom(loaded, suite.results), suite.name));
-    } else {
-      results.push(await runSuite(suite, ctx));
-    }
+      return { imported: importFile(resolveFrom(loaded, suite.results), suite.name) };
+    })
+  };
+}
+async function runConfig(options) {
+  const { ctx, suites } = prepareRun(options);
+  const results = [];
+  for (const entry of suites) {
+    results.push("imported" in entry ? entry.imported : await runSuite(entry.prepared, ctx));
   }
   return {
     schema: RESULTS_SCHEMA_VERSION,
-    tool: { name: "errorbar", version: VERSION7 },
+    tool: { name: "evalfence", version: VERSION7 },
     created_at: (options.now?.() ?? /* @__PURE__ */ new Date()).toISOString(),
     git: options.git ?? {},
-    gate,
+    gate: ctx.gate,
     suites: results
   };
 }
@@ -121939,16 +122042,29 @@ async function resolveBaseline(mode, token, workDir) {
 }
 async function run() {
   const workingDirectory = getInput("working-directory");
-  if (workingDirectory) process.chdir(workingDirectory);
-  const loaded = loadConfig(getInput("config") || "errorbar.yaml");
+  if (workingDirectory) {
+    if (!existsSync7(workingDirectory)) {
+      throw new Error(
+        `working-directory \`${workingDirectory}\` does not exist. Is there an actions/checkout step before evalfence?`
+      );
+    }
+    process.chdir(workingDirectory);
+  }
+  const loaded = loadConfig(getInput("config") || "evalfence.yaml");
   const token = getInput("github-token");
   const mode = baselineMode(getInput("baseline") || "artifact");
   const missingMode = parseMissingSecretsMode(getInput("on-missing-secrets") || "auto");
   const { payload, eventName } = context2;
   const pullRequest = payload.pull_request?.number;
   const isFork = isForkPullRequest(payload);
-  const workDir = path8.join(process.env.RUNNER_TEMP ?? os7.tmpdir(), "errorbar");
+  const workDir = path8.join(process.env.RUNNER_TEMP ?? os7.tmpdir(), "evalfence");
   mkdirSync2(workDir, { recursive: true });
+  const isPullRequest = pullRequest !== void 0;
+  let baseline = null;
+  let banner;
+  if (isPullRequest && mode === "file") {
+    ({ baseline } = await resolveBaseline(mode, token, workDir));
+  }
   let head;
   try {
     head = await runConfig({
@@ -121962,9 +122078,9 @@ async function run() {
     });
   } catch (error2) {
     if (error2 instanceof MissingSecretError && shouldSkipOnMissingSecrets(missingMode, isFork)) {
-      const message = `${error2.message} Skipping the evals${isFork ? ": secrets are not available to pull requests from forks" : ""}.`;
+      const message = isFork ? "Secrets are not available to pull requests from forks, so the evals were skipped." : `${error2.message} The evals were skipped.`;
       notice(message);
-      await writeSummary(`## errorbar \u23ED\uFE0F skipped
+      await writeSummary(`## evalfence \u23ED\uFE0F skipped
 
 ${message}
 `);
@@ -121987,17 +122103,14 @@ ${message}
       `Could not upload the results artifact, so later runs cannot use this one as a baseline: ${errorMessage(error2)}`
     );
   }
-  let baseline = null;
-  let banner;
-  const isPullRequest = pullRequest !== void 0;
-  if (isPullRequest) {
+  if (isPullRequest && mode !== "file") {
     try {
       ({ baseline, banner } = await resolveBaseline(mode, token, workDir));
     } catch (error2) {
       warning(`Could not load a baseline: ${errorMessage(error2)}`);
-      banner = `Could not load a baseline (${errorMessage(error2)}).`;
+      banner = `Could not load a baseline (${inlineSafe(errorMessage(error2))}).`;
     }
-  } else {
+  } else if (!isPullRequest) {
     banner = `Recorded from \`${eventName}\`. Pull requests are compared with the newest successful run on their base branch.`;
   }
   const comparison = compare(baseline, head);
@@ -122031,9 +122144,9 @@ ${message}
     }
   }
   if (comparison.overall === "fail" || comparison.overall === "error") {
-    setFailed(`errorbar: ${comparison.summary}`);
+    setFailed(`evalfence: ${comparison.summary}`);
   } else if (comparison.overall === "warn") {
-    warning(`errorbar: ${comparison.summary}`);
+    warning(`evalfence: ${comparison.summary}`);
   }
 }
 run().catch((error2) => {
