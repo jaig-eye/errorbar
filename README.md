@@ -37,7 +37,7 @@ evalfence ❌ regression in support-bot › helpfulness
 ## Features
 
 - **No account, no SaaS.** It runs in your workflow with your own model keys. Anthropic, any OpenAI-compatible endpoint (OpenAI, Azure, Groq, OpenRouter, Ollama, vLLM) and your own pipeline in any language.
-- **Honest about noise.** Several trials per case, a confidence interval around every change, and a verdict of *inconclusive* when the suite is too small to tell. That is never reported as a pass.
+- **Honest about noise.** Several trials per case, a confidence interval around every change, and a verdict of *inconclusive* when the scores are too noisy to call. A pass from a small suite says what it could have missed.
 - **Prompts and RAG.** Exact-match and regex checks, JSON validity, retrieval metrics (recall@k, MRR) and LLM-judge rubrics, including faithfulness and answer relevance.
 - **Built to be checked.** The false-alarm rate and the power are tested by simulation in [`test/calibration.test.ts`](test/calibration.test.ts), and the method is written down in [docs/methodology.md](docs/methodology.md).
 
@@ -85,7 +85,6 @@ jobs:
 
 [`examples/support-bot`](examples/support-bot) (a prompt) and
 [`examples/rag-python`](examples/rag-python) (a RAG pipeline) both run offline.
-They are small, so comparing two runs of them warns rather than passes.
 
 ```bash
 npx github:jaig-eye/evalfence run --config examples/support-bot/evalfence.yaml
@@ -107,8 +106,8 @@ mean difference by resampling **cases** (not trials, which would make the interv
 | Verdict | Meaning | Build |
 |---|---|---|
 | ❌ **regression** | A drop that is statistically real and at least `max_drop` (default 0.03). | fails |
-| ⚠️ **inconclusive** | The interval is too wide to rule out a drop of `max_drop`, or there are too few cases to be sure nothing broke unseen (about 122 at the default). The suite is too small or too noisy to say. | warns (configurable) |
-| ✓ **pass** | The interval rules out any drop bigger than `max_drop`, and the suite is big enough that one could not have been missed. | passes |
+| ⚠️ **inconclusive** | The interval is too wide to rule out a drop of `max_drop`, or there are fewer than 10 paired cases. The scores are too noisy to say. | warns (configurable) |
+| ✓ **pass** | The interval rules out any drop bigger than `max_drop`, or no case got worse. In a small suite the report adds what it could still have missed. | passes |
 | 🟢 **improved** | The whole interval is above zero. | passes |
 
 Testing several metrics together raises the bar (Holm correction), so gating five metrics does
@@ -266,7 +265,7 @@ missing key, too many errored trials). A broken run is never reported as a verdi
 | `too many errored trials` | Read the *Most common error* line under it. 401 is a wrong key, 404 is usually a wrong model name. |
 | The judge's model rejects `temperature` | Set `temperature: null` on the judge. |
 | `No baseline yet` on every pull request | The workflow must also run on `push` to your base branch, and succeed there once. If your branch is not `main`, change `branches: [main]`. |
-| Everything is *inconclusive* | Add cases; the report says about how many you need. Or accept a bigger `max_drop`, which needs fewer: 0.05 needs about 72, 0.10 about 36. To stop the warning, set `on_inconclusive: pass`. |
+| Everything is *inconclusive* | Add cases; the report says about how many you need. |
 
 ## How it compares
 
@@ -290,7 +289,7 @@ worse. You can keep scoring with them and gate their scores with evalfence throu
 - **It can only see what your dataset covers.** A regression on questions you never wrote down is invisible. Add cases when you find a failure in production.
 - **An LLM judge is a measuring instrument with its own error.** evalfence runs the judge at temperature 0 unless you set one, flags judge model changes, and refuses to compare scores from a changed rubric. It does not yet calibrate the judge against human labels; see the [roadmap](ROADMAP.md).
 - **Small suites detect only big drops.** The report prints the smallest drop your suite can reliably catch. If that number is bigger than the drops you care about, add cases.
-- **Small suites cannot pass.** 30 cases can easily miss a change that ruins 6% of answers, so evalfence says *inconclusive* until there are enough cases to rule that out: about 122 for the default `max_drop` of 0.03, 72 for 0.05, 36 for 0.10. That warns and does not fail the build unless you ask it to. *Improved* only says the average went up; it does not promise that nothing broke.
+- **A pass from a small suite can miss a rare breakage.** If a change ruins 6% of answers and none of those are in your suite, every score looks unchanged and it passes. In simulation that happened in 54% of 10-case suites, 16% of 30-case suites and 2% of 60-case suites. The report says how much a small suite could miss; about 122 cases are enough for the default `max_drop` of 0.03, 72 for 0.05, 36 for 0.10.
 - **The gate settings come from the pull request.** Someone who can edit `evalfence.yaml` can loosen it. Protect it with CODEOWNERS and required review; see [docs/security.md](docs/security.md).
 - **Results are only comparable when the pipeline around the model is stable.** Changing the dataset row is handled; changing a judge or metric definition is detected and not compared.
 - **It compares two runs, so a slow slide gets through.** Five pull requests that each lose 0.02 can all pass, because each is under `max_drop`. Compare against an older saved baseline now and then.

@@ -1,6 +1,6 @@
 import { commonError, errorRate, isBroken } from '../results/errors';
 import { mean, pairedBootstrap } from '../stats/bootstrap';
-import { unseenDrop } from '../stats/power';
+import { casesToSee, unseenDrop } from '../stats/power';
 import {
   type CaseResult,
   DEFAULT_GATE,
@@ -29,7 +29,7 @@ export interface MetricRow {
   hi: number;
   /** Smallest change these cases can detect at 80% power. */
   mde: number;
-  /** Cases needed to detect a drop of `max_drop` and to be allowed to pass. null when unknown. */
+  /** Cases needed to detect a drop of `max_drop` or rule one out. null when unknown. */
   cases_needed: number | null;
   adj_p: number | null;
   max_drop: number;
@@ -332,6 +332,22 @@ function fillMovers(item: Pending): void {
   }));
 }
 
+/**
+ * A good verdict only speaks for the cases in the suite, and resampling cannot show what is not
+ * there. When a breakage of `max_drop` could have missed every case, say so, once per suite, for
+ * the metric that leaves the most open.
+ */
+function smallSuiteNote(rows: MetricRow[], gate: GateSettings): string | null {
+  const [row] = rows
+    .filter((r) => r.verdict === 'pass' || r.verdict === 'improved')
+    .filter((r) => r.max_drop > 0 && unseenDrop(r.n, gate.confidence) > r.max_drop)
+    .sort((a, b) => a.max_drop - b.max_drop || a.n - b.n);
+  if (!row) return null;
+  const share = Math.ceil(unseenDrop(row.n, gate.confidence) * 100);
+  const enough = casesToSee(row.max_drop, gate.confidence);
+  return `Small suite: ${row.n} cases can miss a problem that ruins up to ${share}% of cases. About ${enough} cases would rule out a hidden drop of ${row.max_drop}.`;
+}
+
 function summarise(overall: Overall, suites: SuiteComparison[]): string {
   const rows = suites.flatMap((s) => s.rows);
   const label = (r: MetricRow) => `${r.suite} › ${r.metric}`;
@@ -407,21 +423,13 @@ export function compare(
       item.row.note = `looks like a regression, but ${item.drift}`;
     } else if (out.stat.n < gate.min_cases) {
       item.row.note = `only ${out.stat.n} paired cases; at least ${gate.min_cases} are needed for a verdict`;
-    } else if (out.verdict === 'inconclusive' && out.stat.lo >= -item.row.max_drop) {
-      // The scores look fine; say why that is not enough, or the refusal reads like a bug.
-      const share = Math.ceil(unseenDrop(out.stat.n, gate.confidence) * 100);
-      const needed =
-        out.cases_needed === null ? '' : `. About ${out.cases_needed} cases would settle it`;
-      const unseen = `${out.stat.n} cases can miss a problem that ruins up to ${share}% of cases`;
-      item.row.note =
-        out.stat.mean < 0
-          ? `the drop seen is within max_drop, but ${unseen}, and together they could exceed it${needed}`
-          : `nothing looks wrong, but ${unseen}${needed}`;
     }
     fillMovers(item);
   });
 
   for (const suite of suites) {
+    const small = smallSuiteNote(suite.rows, gate);
+    if (small) suite.notes.push(small);
     const result = head.suites.find((s) => s.name === suite.name);
     suite.errored = result !== undefined && isBroken(result, gate.max_error_rate);
     const problem = result && commonError(result);

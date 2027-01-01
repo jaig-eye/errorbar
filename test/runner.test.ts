@@ -199,7 +199,7 @@ describe('from a run to a verdict', () => {
   it('passes a change that does nothing', async () => {
     const base = await run(promptProject());
     const head = await run(promptProject());
-    expect(compare(base, head, { max_drop: 0.15 }).overall).toBe('pass');
+    expect(compare(base, head).overall).toBe('pass');
   });
 
   it('almost never fails run-to-run noise on an unchanged prompt', async () => {

@@ -28,9 +28,7 @@ describe('the shipped examples', () => {
       'helpfulness',
     ]);
     expect(suite?.errors.errored).toBe(0);
-    // Nothing changed, but 30 cases are too few to promise that nothing broke.
-    expect(compare(first, again).overall).toBe('warn');
-    expect(compare(first, again, { max_drop: 0.15 }).overall).toBe('pass');
+    expect(compare(first, again).overall).toBe('pass');
 
     // The same suite with a prompt that makes the (mock) model much worse.
     const worse = structuredClone(first);
