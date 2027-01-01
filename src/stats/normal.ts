@@ -33,3 +33,37 @@ export function normInv(p: number): number {
   const r = q * q;
   return (horner(A, r) * q) / horner(B, r);
 }
+
+/**
+ * Inverse of Student's t CDF. Exact for 1 and 2 degrees of freedom, Hill's approximation
+ * (Algorithm 396) above that. Wider than the normal when there are few cases.
+ */
+export function tInv(p: number, df: number): number {
+  if (!(p > 0 && p < 1)) throw new RangeError(`tInv needs 0 < p < 1, got ${p}`);
+  if (!(df >= 1)) throw new RangeError(`tInv needs df >= 1, got ${df}`);
+  if (p < 0.5) return -tInv(1 - p, df);
+  const tail = 2 * (1 - p);
+  if (df === 1) return 1 / Math.tan((tail * Math.PI) / 2);
+  if (df === 2) return Math.sqrt(2 / (tail * (2 - tail)) - 2);
+
+  const a = 1 / (df - 0.5);
+  const b = 48 / (a * a);
+  let c = ((20700 * a) / b - 98) * a - 16;
+  c = c * a + 96.36;
+  const d = ((94.5 / (b + c) - 3) / b + 1) * Math.sqrt((a * Math.PI) / 2) * df;
+  let y = (d * tail) ** (2 / df);
+  if (y > 0.05 + a) {
+    const x = normInv(tail / 2);
+    y = x * x;
+    if (df < 5) c += 0.3 * (df - 4.5) * (x + 0.6);
+    c += (((0.05 * d * x - 5) * x - 7) * x - 2) * x + b;
+    y = (((((0.4 * y + 6.3) * y + 36) * y + 94.5) / c - y - 3) / b + 1) * x;
+    y = Math.expm1(a * y * y);
+  } else {
+    y =
+      ((1 / (((df + 6) / (df * y) - 0.089 * d - 0.822) * (df + 2) * 3) + 0.5 / (df + 4)) * y - 1) *
+        ((df + 1) / (df + 2)) +
+      1 / y;
+  }
+  return Math.sqrt(df * y);
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mean, pairedBootstrap, quantileSorted, sd } from '../src/stats/bootstrap';
 import { holmAdjust } from '../src/stats/holm';
-import { normInv } from '../src/stats/normal';
+import { normInv, tInv } from '../src/stats/normal';
 import { casesNeeded, minDetectableEffect } from '../src/stats/power';
 import { mulberry32, rngFor, seedFrom } from '../src/stats/rng';
 
@@ -43,6 +43,36 @@ describe('normInv', () => {
   it('rejects values outside (0, 1)', () => {
     expect(() => normInv(0)).toThrow(RangeError);
     expect(() => normInv(1)).toThrow(RangeError);
+  });
+});
+
+describe('tInv', () => {
+  // Values from standard t tables.
+  it.each([
+    [0.975, 1, 12.7062],
+    [0.975, 2, 4.3027],
+    [0.975, 3, 3.1824],
+    [0.975, 4, 2.7764],
+    [0.975, 9, 2.2622],
+    [0.975, 29, 2.0452],
+    [0.975, 120, 1.9799],
+    [0.995, 3, 5.8409],
+    [0.995, 9, 3.2498],
+    [0.95, 9, 1.8331],
+    [0.9, 5, 1.4759],
+    [0.025, 9, -2.2622],
+  ])('tInv(%d, %d) is %d', (p, df, t) => {
+    expect(Math.abs(tInv(p, df) / t - 1)).toBeLessThan(0.002);
+  });
+
+  it('is zero at the median', () => {
+    for (const df of [1, 2, 3, 9, 200]) expect(tInv(0.5, df)).toBeCloseTo(0, 6);
+  });
+
+  it('approaches the normal with many cases and rejects bad input', () => {
+    expect(tInv(0.975, 100_000)).toBeCloseTo(normInv(0.975), 3);
+    expect(() => tInv(1, 9)).toThrow(RangeError);
+    expect(() => tInv(0.975, 0)).toThrow(RangeError);
   });
 });
 
@@ -114,8 +144,8 @@ describe('holmAdjust', () => {
 
 describe('power', () => {
   it('matches the textbook formula', () => {
-    // (1.96 + 0.8416) * sd / sqrt(n)
-    expect(minDetectableEffect(0.2, 100)).toBeCloseTo(0.056, 3);
+    // (t(0.975, 99) + t(0.8, 99)) * sd / sqrt(n) = (1.9842 + 0.8453) * 0.02
+    expect(minDetectableEffect(0.2, 100)).toBeCloseTo(0.05659, 4);
   });
 
   it('shrinks with more cases and grows with noise', () => {
@@ -128,5 +158,9 @@ describe('power', () => {
     expect(minDetectableEffect(0.2, n)).toBeLessThanOrEqual(0.05);
     expect(minDetectableEffect(0.2, n - 1)).toBeGreaterThan(0.05);
     expect(casesNeeded(0.2, 0)).toBe(Number.POSITIVE_INFINITY);
+    expect(casesNeeded(0, 0.05)).toBe(0);
+    for (const spread of [0.1, 0.2, 0.3, 0.45]) {
+      expect(casesNeeded(spread, 1e-9)).toBeGreaterThan(1e15); // must return, not hang
+    }
   });
 });

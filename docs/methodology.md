@@ -42,15 +42,16 @@ calibration test shows the gap:
 
 | Method (50 cases, 5 trials, no true average change) | False-alarm rate |
 |---|---:|
-| Resample cases (evalfence) | 2.85% |
-| Treat every trial as independent | 11.9% |
+| Resample cases (evalfence) | 2.45% |
+| Treat every trial as independent | 11.6% |
 
-(Nominal is 2.5% one-sided. 8,000 simulated runs each.)
+(Nominal is 2.5% one-sided. 20,000 simulated runs each.)
 
 A plain bootstrap of a mean is a little too narrow at small sample sizes, because the variance
 of the resampled mean is `(n − 1)/n` times the real one. evalfence widens the resampled
-deviations by `√(n/(n − 1))` (Hesterberg's bootstrap expansion). The remaining excess at very
-small *n* is the gap between a normal and a *t* distribution.
+deviations by `√(n/(n − 1))` and by the ratio of the *t* to the normal quantile, `t(n − 1)/z`
+(both parts of Hesterberg's bootstrap expansion). At 10 cases that brings the false-alarm rate
+from about 4% to 2.6%; at 120 it makes almost no difference.
 
 ## The decision
 
@@ -62,14 +63,22 @@ every gated metric in the run.
 |---|---|
 | regression | `p < α/2` **and** mean change ≤ −δ |
 | improved | the interval's lower end > 0 |
-| pass | the interval's lower end ≥ −δ |
+| pass | the interval's lower end ≥ −δ **and** min(0, mean change) − u(n) ≥ −δ, where u(n) = 1 − (α/2)^(1/n) |
 | inconclusive | none of the above, or fewer paired cases than `min_cases` (default 10) |
 
 A **regression** must be both *real* (statistically) and *big enough to matter* (≥ δ).
 Without the second condition a very large suite fails the build for a drop of 0.002.
 
 A **pass** is a positive claim: the interval rules out any drop bigger than δ. It is not
-"we did not find a regression". If the data cannot support that claim the verdict is
+"we did not find a regression".
+
+The second condition is there because resampling only sees the cases that are in the suite. If a
+change ruins a share *f* of all cases, a suite of *n* contains none of them with probability
+`(1 − f)^n`; every score then looks unchanged and the interval has zero width. `u(n)` is the
+largest share that can stay hidden like that at the one-sided 2.5% level, and a ruined case
+loses at most 1 point, so it is also the largest hidden average drop. A drop already seen is added to it; a gain
+does not cancel it. With no visible change, a
+pass needs 122 cases at δ = 0.03, 72 at 0.05 and 36 at 0.10. If the data cannot support that claim the verdict is
 **inconclusive**, which warns by default and can be set to fail (`on_inconclusive`).
 
 ### Several metrics at once
@@ -77,7 +86,9 @@ A **pass** is a positive claim: the interval rules out any drop bigger than δ. 
 Gate five metrics at the 2.5% level and the chance that at least one fires by luck is about
 12%. evalfence applies the Holm step-down correction to the regression p-values of all gated
 metrics in a run, which controls that family-wise rate under any dependence between the
-metrics. The cost is power: metrics that move together (recall@1, recall@3, MRR) are corrected
+metrics, as long as each p-value is accurate. Far out in the tail of a small suite they are
+slightly optimistic: with five independent metrics the chance of any false alarm measured 4.2%
+at 10 cases, 3.4% at 20, 3.1% at 30 and 2.7% at 60. The cost is power: metrics that move together (recall@1, recall@3, MRR) are corrected
 as if they were independent, so on a small suite a real regression may need to clear a higher
 bar. Set `gate: false` on a metric to report it without letting it count.
 
@@ -86,10 +97,10 @@ bar. Set `gate: false` on a metric to report it without letting it count.
 The report prints the smallest drop the suite can reliably detect:
 
 ```
-MDE = (z(1 − α/2) + z(power)) · sd(d) / √n          (power = 0.8)
+MDE = (t(1 − α/2) + t(power)) · sd(d) / √n          (power = 0.8, n − 1 degrees of freedom)
 ```
 
-and the number of cases needed to detect a drop of `max_drop`. If the printed minimum
+and about how many cases it would take to detect a drop of `max_drop` and be allowed to pass. If the printed minimum
 detectable drop is bigger than the drops you care about, the suite is too small or too noisy
 to protect you from them, and you will see *inconclusive* rather than a pass.
 
@@ -114,15 +125,32 @@ Run them with `npm test -- calibration`, or tighter with `EVALFENCE_SIMS=20000 n
 
 | Claim | Measured |
 |---|---|
-| With no real change, false-regression rate (nominal 2.5%, `max_drop` 0) | 3.3% at 20 cases, 2.9% at 40, 2.7% at 60, 2.5% at 120 |
-| Same, on pass/fail scores with a few hard cases (the sparse case, where few flipped cases decide everything) | 0.7% at 24 cases with 1 trial, 2.2% at 60 cases with 3 trials |
-| Power when the true drop equals the printed minimum detectable drop (target 80%) | 79.6% at 30 cases, 79.7% at 60, 79.8% at 120 |
-| Case-level resampling vs. treating trials as independent, when effects differ by case | 2.85% vs. 11.9% |
+| With no real change, false-regression rate (nominal 2.5%, `max_drop` 0) | 2.6% at 10 cases, 2.5% at 20, 2.3% at 40, 2.6% at 60, 2.6% at 120 |
+| Same, on pass/fail scores with a few hard cases (the sparse case, where few flipped cases decide everything) | 0.9% at 24 cases with 1 trial, 2.6% at 60 cases with 3 trials |
+| Power when the true drop equals the printed minimum detectable drop (target 80%) | 80.1% at 10 cases, 79.4% at 20, 79.5% at 30, 79.6% at 60, 79.7% at 120 |
+| Case-level resampling vs. treating trials as independent, when effects differ by case | 2.45% vs. 11.6% |
+| A change that ruins 6% of cases (`max_drop` 0.03) is called a pass | 0% up to 130 cases, 0.1% at 200. Without the unseen-drop rule: 54% at 10, 16% at 30, 2% at 60 |
 | A real but small drop (−0.01) in a 400-case suite with `max_drop` 0.05 | does not fail the build |
 
 These are properties of the method on synthetic data with the stated shapes. They are not a
 guarantee for your data: heavy-tailed scores, strongly dependent cases (many near-duplicates)
 or a biased judge are outside what they show.
+
+## Where it is weak
+
+Two shapes break the false-alarm numbers above. Measured over 4,000 simulated suites each, with
+`max_drop` 0.03:
+
+| Shape | 10 cases | 30 | 60 | 120 |
+|---|---:|---:|---:|---:|
+| Most cases slip by 0.03 and 5% leap, so the average is unchanged | 21.4% | 9.5% | 3.3% | 0.1% |
+| Every case has two near-copies in the suite | 15.0% | 12.6% | 12.1% | 13.0% |
+
+More cases fix the first: a small suite may not contain any of the few cases that leapt. They do
+not fix near-copies; merge those into one case.
+
+An *improved* verdict only says the average went up. It does not rule out a rare breakage in a
+small suite.
 
 ## What it does not do
 

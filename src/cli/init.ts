@@ -37,6 +37,7 @@ ${provider}
 
 gate:
   max_drop: 0.03   # fail the build only for a real drop of at least this much
+                   # a clean pass at 0.03 needs about 122 cases; fewer get a warning instead
 
 suites:
   - name: capitals

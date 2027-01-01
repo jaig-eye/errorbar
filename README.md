@@ -26,11 +26,11 @@ evalfence ❌ regression in support-bot › helpfulness
 
 | metric       | base  | head  | Δ (95% CI)              | verdict         |
 |--------------|------:|------:|------------------------:|-----------------|
-| helpfulness  | 0.745 | 0.649 | -0.096 [-0.101, -0.091] | ❌ regression   |
-| has_citation | 0.960 | 0.960 |  0.000 [ 0.000,  0.000] | ✓ no change     |
-| recall@5     | 0.873 | 0.873 |  0.000 [ 0.000,  0.000] | ✓ no change     |
+| helpfulness  | 0.743 | 0.644 | -0.099 [-0.102, -0.095] | ❌ regression   |
+| has_citation | 0.962 | 0.962 |  0.000 [ 0.000,  0.000] | ✓ no change     |
+| recall@5     | 0.872 | 0.872 |  0.000 [ 0.000,  0.000] | ✓ no change     |
 
-59 paired cases × 3 trials · detects drops ≥ 0.01 at 80% power · 7 flaky cases · baseline main@abcdef0
+149 paired cases × 3 trials · detects drops ≥ 0.01 at 80% power · 17 flaky cases · baseline main@abcdef0
 ▸ Biggest drops (input, before, after)   ▸ Flaky cases   ▸ Dataset changes
 ```
 
@@ -85,6 +85,7 @@ jobs:
 
 [`examples/support-bot`](examples/support-bot) (a prompt) and
 [`examples/rag-python`](examples/rag-python) (a RAG pipeline) both run offline.
+They are small, so comparing two runs of them warns rather than passes.
 
 ```bash
 npx github:jaig-eye/evalfence run --config examples/support-bot/evalfence.yaml
@@ -106,8 +107,8 @@ mean difference by resampling **cases** (not trials, which would make the interv
 | Verdict | Meaning | Build |
 |---|---|---|
 | ❌ **regression** | A drop that is statistically real and at least `max_drop` (default 0.03). | fails |
-| ⚠️ **inconclusive** | The interval is too wide to rule out a drop of `max_drop`, or there are fewer than 10 paired cases. The suite is too small or too noisy to say. | warns (configurable) |
-| ✓ **pass** | The interval rules out any drop bigger than `max_drop`. | passes |
+| ⚠️ **inconclusive** | The interval is too wide to rule out a drop of `max_drop`, or there are too few cases to be sure nothing broke unseen (about 122 at the default). The suite is too small or too noisy to say. | warns (configurable) |
+| ✓ **pass** | The interval rules out any drop bigger than `max_drop`, and the suite is big enough that one could not have been missed. | passes |
 | 🟢 **improved** | The whole interval is above zero. | passes |
 
 Testing several metrics together raises the bar (Holm correction), so gating five metrics does
@@ -123,13 +124,13 @@ The details, and the simulations behind the numbers, are in [docs/methodology.md
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/false-alarms-dark.svg">
-    <img src="assets/false-alarms-light.svg" alt="False alarm rate in simulation: evalfence 2.85%, treating every trial as independent 11.9%, against a 2.5% target." width="800">
+    <img src="assets/false-alarms-light.svg" alt="False alarm rate in simulation: evalfence 2.45%, treating every trial as independent 11.6%, against a 2.5% target." width="800">
   </picture>
 </p>
 
 Here a change helps some cases and hurts others, but average quality stays the same. evalfence
 raises a false alarm about as often as it should. Counting every trial as separate evidence, a
-common shortcut, does so about four times as often. Both were measured with `max_drop: 0`; the
+common shortcut, does so almost five times as often. Both were measured with `max_drop: 0`; the
 default of 0.03 is more forgiving. These are simulated scores, not a promise about your data; the setup is in
 [docs/methodology.md](docs/methodology.md).
 
@@ -265,7 +266,7 @@ missing key, too many errored trials). A broken run is never reported as a verdi
 | `too many errored trials` | Read the *Most common error* line under it. 401 is a wrong key, 404 is usually a wrong model name. |
 | The judge's model rejects `temperature` | Set `temperature: null` on the judge. |
 | `No baseline yet` on every pull request | The workflow must also run on `push` to your base branch, and succeed there once. If your branch is not `main`, change `branches: [main]`. |
-| Everything is *inconclusive* | Add cases. The report says about how many you need. |
+| Everything is *inconclusive* | Add cases; the report says about how many you need. Or accept a bigger `max_drop`, which needs fewer: 0.05 needs about 72, 0.10 about 36. To stop the warning, set `on_inconclusive: pass`. |
 
 ## How it compares
 
@@ -289,9 +290,10 @@ worse. You can keep scoring with them and gate their scores with evalfence throu
 - **It can only see what your dataset covers.** A regression on questions you never wrote down is invisible. Add cases when you find a failure in production.
 - **An LLM judge is a measuring instrument with its own error.** evalfence runs the judge at temperature 0 unless you set one, flags judge model changes, and refuses to compare scores from a changed rubric. It does not yet calibrate the judge against human labels; see the [roadmap](ROADMAP.md).
 - **Small suites detect only big drops.** The report prints the smallest drop your suite can reliably catch. If that number is bigger than the drops you care about, add cases.
+- **Small suites cannot pass.** 30 cases can easily miss a change that ruins 6% of answers, so evalfence says *inconclusive* until there are enough cases to rule that out: about 122 for the default `max_drop` of 0.03, 72 for 0.05, 36 for 0.10. That warns and does not fail the build unless you ask it to. *Improved* only says the average went up; it does not promise that nothing broke.
 - **The gate settings come from the pull request.** Someone who can edit `evalfence.yaml` can loosen it. Protect it with CODEOWNERS and required review; see [docs/security.md](docs/security.md).
 - **Results are only comparable when the pipeline around the model is stable.** Changing the dataset row is handled; changing a judge or metric definition is detected and not compared.
-- **It compares two runs, so a slow slide gets through.** Five pull requests that each lose 0.02 are never reported as a regression, because each is under `max_drop`. Compare against an older saved baseline now and then.
+- **It compares two runs, so a slow slide gets through.** Five pull requests that each lose 0.02 can all pass, because each is under `max_drop`. Compare against an older saved baseline now and then.
 - **Removed cases and metrics do not fail the build.** The report lists them, but the build stays green. Review changes to the dataset and config like code.
 
 ## Documentation

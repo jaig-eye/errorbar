@@ -4,6 +4,29 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 and the project follows [Semantic Versioning](https://semver.org/). The results file has its own
 `schema` number; a baseline written by a different schema is rejected with a clear message.
 
+## [0.2.0] - 2026-12-31
+
+### Changed
+
+- **Small suites no longer pass.** A change that ruined 6% of cases was called a pass by 54% of
+  10-case suites and 16% of 30-case suites, because none of the ruined cases were in them. A pass
+  now needs enough cases to rule that out: about 122 at the default `max_drop` of 0.03, 72 at 0.05,
+  36 at 0.10. Smaller suites that passed before now report *inconclusive*, which warns by default.
+  **If you set `on_inconclusive: fail`, a small suite will start failing**: add cases, raise
+  `max_drop`, or set it to `warn`. With `max_drop: 0` nothing can pass any more.
+
+### Fixed
+
+- **Small suites raised too many false alarms.** The confidence interval is now widened for the
+  number of cases. At 10 cases the false-alarm rate goes from about 4% to 2.6% (target 2.5%); at 60
+  or more almost nothing changes. A borderline verdict on a small suite can shift.
+- **The smallest detectable drop was too optimistic for small suites.** At 10 cases, a drop of the
+  printed size was caught 71% of the time instead of the promised 80%; now it is 80%.
+
+### Documentation
+
+- Measured and documented where the gate is weak: lopsided changes and near-duplicate cases.
+
 ## [0.1.0] - 2026-12-31
 
 First release.

@@ -13,7 +13,7 @@ import { type CaseSpec, flatCases, makeResults, makeSuite, must } from './helper
 /** A realistic mixed run: one metric regresses, one is unchanged, one is noisy, plus case changes. */
 function scenario() {
   const rng = mulberry32(42);
-  const n = 60;
+  const n = 150;
   const mk = (drop: number): CaseSpec[] => {
     const r = mulberry32(1);
     return Array.from({ length: n }, (_, i) => {
@@ -21,7 +21,7 @@ function scenario() {
       const helpful = (t: number) =>
         Math.min(1, Math.max(0, quality - drop + (rng() - 0.5) * 0.1 + t * 0));
       return {
-        id: `case-${String(i + 1).padStart(2, '0')}`,
+        id: `case-${String(i + 1).padStart(3, '0')}`,
         output: `Answer text for case ${i + 1}, version ${drop > 0 ? 'new' : 'old'}.`,
         scores: {
           helpfulness: [helpful(0), helpful(1), helpful(2)],
@@ -35,7 +35,7 @@ function scenario() {
   const headCases = mk(0.1);
   headCases[3] = { ...must(headCases[3]), rev: '2' }; // an edited case
   headCases.push({
-    id: 'case-61',
+    id: 'case-151',
     scores: { helpfulness: [1, 1, 1], has_citation: [1, 1, 1], 'recall@5': [1, 1, 1] },
   });
   const head = makeSuite({ name: 'support-bot', cases: headCases, duration_ms: 72_000 });

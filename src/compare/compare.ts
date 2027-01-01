@@ -1,5 +1,6 @@
 import { commonError, errorRate, isBroken } from '../results/errors';
 import { mean, pairedBootstrap } from '../stats/bootstrap';
+import { unseenDrop } from '../stats/power';
 import {
   type CaseResult,
   DEFAULT_GATE,
@@ -28,7 +29,7 @@ export interface MetricRow {
   hi: number;
   /** Smallest change these cases can detect at 80% power. */
   mde: number;
-  /** Cases needed to detect a drop of `max_drop`. null when that cannot be computed. */
+  /** Cases needed to detect a drop of `max_drop` and to be allowed to pass. null when unknown. */
   cases_needed: number | null;
   adj_p: number | null;
   max_drop: number;
@@ -406,6 +407,16 @@ export function compare(
       item.row.note = `looks like a regression, but ${item.drift}`;
     } else if (out.stat.n < gate.min_cases) {
       item.row.note = `only ${out.stat.n} paired cases; at least ${gate.min_cases} are needed for a verdict`;
+    } else if (out.verdict === 'inconclusive' && out.stat.lo >= -item.row.max_drop) {
+      // The scores look fine; say why that is not enough, or the refusal reads like a bug.
+      const share = Math.ceil(unseenDrop(out.stat.n, gate.confidence) * 100);
+      const needed =
+        out.cases_needed === null ? '' : `. About ${out.cases_needed} cases would settle it`;
+      const unseen = `${out.stat.n} cases can miss a problem that ruins up to ${share}% of cases`;
+      item.row.note =
+        out.stat.mean < 0
+          ? `the drop seen is within max_drop, but ${unseen}, and together they could exceed it${needed}`
+          : `nothing looks wrong, but ${unseen}${needed}`;
     }
     fillMovers(item);
   });

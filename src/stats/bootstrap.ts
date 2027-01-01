@@ -1,3 +1,4 @@
+import { normInv, tInv } from './normal';
 import { mulberry32, seedFrom } from './rng';
 
 export interface BootstrapOptions {
@@ -66,10 +67,12 @@ export function pairedBootstrap(
     return { n, mean: Number.NaN, sd: 0, lo: Number.NaN, hi: Number.NaN, pDrop: 1 };
   }
 
-  // A plain bootstrap of the mean is a little too narrow for small n: its variance is
-  // (n - 1) / n times the real one. Widening the resampled deviations by sqrt(n / (n - 1))
-  // (Hesterberg's "bootstrap expansion") puts the false-alarm rate back on target.
-  const expansion = n > 1 ? Math.sqrt(n / (n - 1)) : 1;
+  // A plain bootstrap of the mean is too narrow for small n, for two reasons: its variance is
+  // (n - 1) / n times the real one, and it behaves like a normal where a t distribution is
+  // right. Widening the resampled deviations by both factors (Hesterberg's "bootstrap
+  // expansion") puts the false-alarm rate back on target.
+  const upper = 1 - (1 - options.confidence) / 2;
+  const expansion = n > 1 ? Math.sqrt(n / (n - 1)) * (tInv(upper, n - 1) / normInv(upper)) : 1;
   const rng = mulberry32(seedFrom(options.seed));
   const resampled = new Float64Array(options.resamples);
   for (let b = 0; b < options.resamples; b++) {

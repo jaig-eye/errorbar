@@ -34,6 +34,15 @@ Run the suite once and read the footer of the report: *detects drops ≥ X at 80
 is what your suite can see. If it is larger than the drop you want to catch, you need more
 cases, and the report says roughly how many (*About N cases would settle it*).
 
+A pass also needs enough cases that a breakage of `max_drop` could not have missed all of them:
+
+| `max_drop` | 0.02 | 0.03 | 0.05 | 0.10 |
+|---|---:|---:|---:|---:|
+| Fewest cases that can pass | 183 | 122 | 72 | 36 |
+
+Noisy scores need more than this. Below it you can still catch a regression; you just get a
+warning instead of a clean pass.
+
 Rules of thumb:
 
 - Start with `trials: 3` for anything that samples a model. A pipeline that never varies needs 1.
