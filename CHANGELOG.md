@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 and the project follows [Semantic Versioning](https://semver.org/). The results file has its own
 `schema` number; a baseline written by a different schema is rejected with a clear message.
 
+## [0.2.1] - 2026-12-31
+
+### Changed
+
+- **Small suites can pass again.** 0.2.0 called an unchanged suite of fewer than about 122 cases
+  *inconclusive*. When the scores look fine and the only problem is the number of cases, it now
+  passes, and the report says once how large a problem a suite that size could miss. Scores too
+  noisy to call, and suites under `min_cases`, are still *inconclusive*.
+- A suite where some cases improved and none got worse no longer comes out *inconclusive*.
+
 ## [0.2.0] - 2026-12-31
 
 ### Changed

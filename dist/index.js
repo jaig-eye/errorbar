@@ -80416,27 +80416,20 @@ function holmAdjust(pValues) {
 }
 
 // src/compare/verdict.ts
-function decideVerdict(stat2, adjP, maxDrop, gate) {
+function decideVerdict(stat2, adjP, maxDrop, gate, anyWorse) {
   if (stat2.n < gate.min_cases) return "inconclusive";
   const alphaOneSided = (1 - gate.confidence) / 2;
   if (adjP < alphaOneSided && stat2.mean <= -maxDrop) return "regression";
   if (stat2.lo > 0) return "improved";
-  if (stat2.lo >= -maxDrop && !couldHideDrop(stat2, maxDrop, gate)) return "pass";
+  if (stat2.lo >= -maxDrop || !anyWorse) return "pass";
   return "inconclusive";
-}
-function couldHideDrop(stat2, maxDrop, gate) {
-  return Math.min(0, stat2.mean) - unseenDrop(stat2.n, gate.confidence) < -maxDrop;
 }
 var MAX_CASES_ADVICE = 1e5;
 function casesForVerdict(stat2, maxDrop, gate) {
   if (maxDrop <= 0) return null;
   const detect = casesNeeded(stat2.sd, maxDrop, gate.confidence);
   const room = maxDrop + Math.min(0, stat2.mean);
-  const needed = room > 0 ? Math.max(
-    detect,
-    casesNeeded(stat2.sd, room, gate.confidence, 0.5),
-    casesToSee(room, gate.confidence)
-  ) : detect;
+  const needed = room > 0 ? Math.max(detect, casesNeeded(stat2.sd, room, gate.confidence, 0.5)) : detect;
   return needed > MAX_CASES_ADVICE ? null : needed;
 }
 function evaluateFamily(inputs, gate) {
@@ -80455,7 +80448,8 @@ function evaluateFamily(inputs, gate) {
   return inputs.map((input, i) => {
     const stat2 = stats[i];
     const adjP = adjustedByIndex.get(i) ?? 1;
-    const verdict = decideVerdict(stat2, adjP, input.max_drop, gate);
+    const anyWorse = input.head.some((value, k) => value < input.base[k]);
+    const verdict = decideVerdict(stat2, adjP, input.max_drop, gate, anyWorse);
     const needed = casesForVerdict(stat2, input.max_drop, gate);
     const tooLow = verdict === "inconclusive" && needed !== null && needed <= stat2.n;
     return {
@@ -80667,6 +80661,13 @@ function fillMovers(item) {
     head_output: firstOutput(p.head)
   }));
 }
+function smallSuiteNote(rows, gate) {
+  const [row] = rows.filter((r) => r.verdict === "pass" || r.verdict === "improved").filter((r) => r.max_drop > 0 && unseenDrop(r.n, gate.confidence) > r.max_drop).sort((a, b) => a.max_drop - b.max_drop || a.n - b.n);
+  if (!row) return null;
+  const share = Math.ceil(unseenDrop(row.n, gate.confidence) * 100);
+  const enough = casesToSee(row.max_drop, gate.confidence);
+  return `Small suite: ${row.n} cases can miss a problem that ruins up to ${share}% of cases. About ${enough} cases would rule out a hidden drop of ${row.max_drop}.`;
+}
 function summarise(overall, suites) {
   const rows = suites.flatMap((s) => s.rows);
   const label = (r) => `${r.suite} \u203A ${r.metric}`;
@@ -80732,15 +80733,12 @@ function compare(base, head, overrides = {}) {
       item.row.note = `looks like a regression, but ${item.drift}`;
     } else if (out.stat.n < gate.min_cases) {
       item.row.note = `only ${out.stat.n} paired cases; at least ${gate.min_cases} are needed for a verdict`;
-    } else if (out.verdict === "inconclusive" && out.stat.lo >= -item.row.max_drop) {
-      const share = Math.ceil(unseenDrop(out.stat.n, gate.confidence) * 100);
-      const needed = out.cases_needed === null ? "" : `. About ${out.cases_needed} cases would settle it`;
-      const unseen = `${out.stat.n} cases can miss a problem that ruins up to ${share}% of cases`;
-      item.row.note = out.stat.mean < 0 ? `the drop seen is within max_drop, but ${unseen}, and together they could exceed it${needed}` : `nothing looks wrong, but ${unseen}${needed}`;
     }
     fillMovers(item);
   });
   for (const suite of suites) {
+    const small = smallSuiteNote(suite.rows, gate);
+    if (small) suite.notes.push(small);
     const result = head.suites.find((s) => s.name === suite.name);
     suite.errored = result !== void 0 && isBroken(result, gate.max_error_rate);
     const problem = result && commonError(result);
@@ -81289,7 +81287,7 @@ function didYouMean(input, known) {
 }
 
 // src/version.ts
-var VERSION7 = "0.2.0";
+var VERSION7 = "0.2.1";
 var NPX = "npx github:jaig-eye/evalfence";
 
 // src/config/resolve.ts

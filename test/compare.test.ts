@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compare } from '../src/compare/compare';
 import { flatCases, makeResults, makeSuite, must } from './helpers';
 
-/** Cases whose base score varies a little from one to the next. Enough of them to be allowed to pass. */
+/** Cases whose base score varies a little from one to the next. Enough of them to need no small-suite note. */
 const N = 140;
 const baseScore = (i: number) => 0.7 + ((i * 7) % 10) / 50; // 0.70 .. 0.88
 const three = (v: number) => [v, v, v];
@@ -39,22 +39,56 @@ describe('compare', () => {
     expect(row(result)).toMatchObject({ verdict: 'pass', delta: 0, lo: 0, hi: 0, n: N });
   });
 
-  it('refuses to pass a small suite that looks unchanged, and says what would be enough', () => {
-    const suite = makeSuite({ cases: flatCases(30, 'm', () => three(1)) });
-    const result = compare(makeResults([suite]), makeResults([suite]));
-    expect(result.overall).toBe('warn');
-    expect(row(result)).toMatchObject({ verdict: 'inconclusive', lo: 0, hi: 0 });
-    expect(row(result).note).toBe(
-      'nothing looks wrong, but 30 cases can miss a problem that ruins up to 12% of cases. About 122 cases would settle it',
-    );
+  it('passes a small suite that looks unchanged, and says once what it could miss', () => {
+    const suite = makeSuite({
+      cases: flatCases(30, 'm', () => three(1)).map((c) => ({
+        ...c,
+        scores: { ...c.scores, other: three(1) },
+      })),
+    });
+    const result = compare(makeResults([suite]), makeResults([suite]), { on_inconclusive: 'fail' });
+    expect(result.overall).toBe('pass');
+    expect(row(result)).toMatchObject({ verdict: 'pass', lo: 0, hi: 0 });
+    expect(result.suites[0]?.notes).toEqual([
+      'Small suite: 30 cases can miss a problem that ruins up to 12% of cases. About 122 cases would rule out a hidden drop of 0.03.',
+    ]);
   });
 
-  it('does not say nothing looks wrong when a case got worse', () => {
-    const base = makeSuite({ cases: flatCases(130, 'm', () => three(1)) });
-    const head = makeSuite({ cases: flatCases(130, 'm', (i) => three(i === 4 ? 0 : 1)) });
-    const result = compare(makeResults([base]), makeResults([head]));
-    expect(row(result).verdict).toBe('inconclusive');
-    expect(row(result).note).toMatch(/^the drop seen is within max_drop, but 130 cases can miss/);
+  it('drops that note from exactly the number of cases it asks for', () => {
+    for (const [n, count] of [
+      [121, 1],
+      [122, 0],
+    ] as const) {
+      const suite = makeSuite({ cases: flatCases(n, 'm', () => three(1)) });
+      const result = compare(makeResults([suite]), makeResults([suite]));
+      expect(result.suites[0]?.notes).toHaveLength(count);
+    }
+  });
+
+  it('gives one note for the strictest metric, and none when max_drop is 0', () => {
+    const suite = makeSuite({
+      cases: flatCases(30, 'm', () => three(1)).map((c) => ({
+        ...c,
+        scores: { ...c.scores, loose: three(1) },
+      })),
+    });
+    suite.metrics.loose = { ...must(suite.metrics.loose), max_drop: 0.1 };
+    const notes = compare(makeResults([suite]), makeResults([suite])).suites[0]?.notes;
+    expect(notes).toHaveLength(1);
+    expect(notes?.[0]).toContain('About 122 cases');
+
+    const zero = makeSuite({ cases: flatCases(30, 'm', () => three(1)) });
+    const strict = compare(makeResults([zero]), makeResults([zero]), { max_drop: 0 });
+    expect(strict.overall).toBe('pass');
+    expect(strict.suites[0]?.notes).toEqual([]);
+  });
+
+  it('does not add that note to a regression', () => {
+    const { base, head } = pair(() => -0.15);
+    for (const file of [base, head]) must(file.suites[0]).cases.length = 30;
+    const result = compare(base, head);
+    expect(result.overall).toBe('fail');
+    expect(result.suites[0]?.notes).toEqual([]);
   });
 
   it('reports a clear gain', () => {

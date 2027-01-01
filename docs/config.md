@@ -27,7 +27,7 @@ autocompletion add this as the first line:
 | `max_drop` | `0.03` | Largest acceptable drop on the 0-1 score scale. A metric can override it. |
 | `confidence` | `0.95` | Two-sided confidence level of each metric's interval. |
 | `on_inconclusive` | `warn` | `warn`, `fail` or `pass`: what a metric that cannot be called either way does to the build. |
-| `min_cases` | `10` | Fewer paired cases than this is never a verdict. A *pass* needs more: about 122 cases at `max_drop` 0.03, 72 at 0.05, 36 at 0.10. With `max_drop: 0` nothing can pass, only improve, regress or be inconclusive. |
+| `min_cases` | `10` | Fewer paired cases than this is never a verdict. |
 | `bootstrap` | `10000` | Bootstrap resamples. |
 | `seed` | `evalfence` | Makes verdicts repeatable. Also seeds the mock provider. |
 | `max_error_rate` | `0.1` | Share of errored trials allowed before the run counts as broken. |

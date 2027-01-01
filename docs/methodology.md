@@ -63,23 +63,26 @@ every gated metric in the run.
 |---|---|
 | regression | `p < α/2` **and** mean change ≤ −δ |
 | improved | the interval's lower end > 0 |
-| pass | the interval's lower end ≥ −δ **and** min(0, mean change) − u(n) ≥ −δ, where u(n) = 1 − (α/2)^(1/n) |
+| pass | the interval's lower end ≥ −δ, or no case scored lower than before |
 | inconclusive | none of the above, or fewer paired cases than `min_cases` (default 10) |
 
 A **regression** must be both *real* (statistically) and *big enough to matter* (≥ δ).
 Without the second condition a very large suite fails the build for a drop of 0.002.
 
 A **pass** is a positive claim: the interval rules out any drop bigger than δ. It is not
-"we did not find a regression".
+"we did not find a regression". The one exception is a small suite where a few cases gained a lot
+and none lost: that alone can push the interval's lower end under −δ, and it passes.
 
-The second condition is there because resampling only sees the cases that are in the suite. If a
-change ruins a share *f* of all cases, a suite of *n* contains none of them with probability
-`(1 − f)^n`; every score then looks unchanged and the interval has zero width. `u(n)` is the
-largest share that can stay hidden like that at the one-sided 2.5% level, and a ruined case
-loses at most 1 point, so it is also the largest hidden average drop. A drop already seen is added to it; a gain
-does not cancel it. With no visible change, a
-pass needs 122 cases at δ = 0.03, 72 at 0.05 and 36 at 0.10. If the data cannot support that claim the verdict is
-**inconclusive**, which warns by default and can be set to fail (`on_inconclusive`).
+If the data cannot support that claim the verdict is **inconclusive**, which warns by default and
+can be set to fail (`on_inconclusive`).
+
+A pass only speaks for the cases in the suite. If a change ruins a share *f* of all cases, a suite
+of *n* contains none of them with probability `(1 − f)^n`; every score then looks unchanged and the
+interval has zero width. The largest share that can stay hidden like that at the one-sided 2.5%
+level is `u(n) = 1 − (α/2)^(1/n)`, and a ruined case loses at most 1 point, so it is also the largest
+hidden average drop. While `u(n) > δ` the report says so next to a *pass* or *improved* verdict; it
+does not change the verdict. The note goes away at 122 cases for δ = 0.03, 72 for 0.05 and 36 for
+0.10.
 
 ### Several metrics at once
 
@@ -100,9 +103,9 @@ The report prints the smallest drop the suite can reliably detect:
 MDE = (t(1 − α/2) + t(power)) · sd(d) / √n          (power = 0.8, n − 1 degrees of freedom)
 ```
 
-and about how many cases it would take to detect a drop of `max_drop` and be allowed to pass. If the printed minimum
+and about how many cases it would take to detect a drop of `max_drop` or rule one out. If the printed minimum
 detectable drop is bigger than the drops you care about, the suite is too small or too noisy
-to protect you from them, and you will see *inconclusive* rather than a pass.
+to protect you from them, and noisy scores will often be *inconclusive*.
 
 ## Flaky cases
 
@@ -129,7 +132,7 @@ Run them with `npm test -- calibration`, or tighter with `EVALFENCE_SIMS=20000 n
 | Same, on pass/fail scores with a few hard cases (the sparse case, where few flipped cases decide everything) | 0.9% at 24 cases with 1 trial, 2.6% at 60 cases with 3 trials |
 | Power when the true drop equals the printed minimum detectable drop (target 80%) | 80.1% at 10 cases, 79.4% at 20, 79.5% at 30, 79.6% at 60, 79.7% at 120 |
 | Case-level resampling vs. treating trials as independent, when effects differ by case | 2.45% vs. 11.6% |
-| A change that ruins 6% of cases (`max_drop` 0.03) is called a pass | 0% up to 130 cases, 0.1% at 200. Without the unseen-drop rule: 54% at 10, 16% at 30, 2% at 60 |
+| A change that ruins 6% of cases (`max_drop` 0.03) is called a pass | 54% at 10 cases, 16% at 30, 2% at 60, 0.7% at 120. The report carries the small-suite note below 122 |
 | A real but small drop (−0.01) in a 400-case suite with `max_drop` 0.05 | does not fail the build |
 
 These are properties of the method on synthetic data with the stated shapes. They are not a
@@ -149,8 +152,7 @@ Two shapes break the false-alarm numbers above. Measured over 4,000 simulated su
 More cases fix the first: a small suite may not contain any of the few cases that leapt. They do
 not fix near-copies; merge those into one case.
 
-An *improved* verdict only says the average went up. It does not rule out a rare breakage in a
-small suite.
+A rare breakage can also miss a small suite completely; see *pass* under [the decision](#the-decision).
 
 ## What it does not do
 

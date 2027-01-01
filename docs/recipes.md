@@ -34,14 +34,14 @@ Run the suite once and read the footer of the report: *detects drops ≥ X at 80
 is what your suite can see. If it is larger than the drop you want to catch, you need more
 cases, and the report says roughly how many (*About N cases would settle it*).
 
-A pass also needs enough cases that a breakage of `max_drop` could not have missed all of them:
+A small suite can also miss a breakage completely, because none of the ruined cases are in it. The
+report notes this next to a pass until the suite has enough cases:
 
 | `max_drop` | 0.02 | 0.03 | 0.05 | 0.10 |
 |---|---:|---:|---:|---:|
-| Fewest cases that can pass | 183 | 122 | 72 | 36 |
+| Cases needed to rule out a hidden drop | 183 | 122 | 72 | 36 |
 
-Noisy scores need more than this. Below it you can still catch a regression; you just get a
-warning instead of a clean pass.
+Below that a pass still passes; it just covers less.
 
 Rules of thumb:
 

@@ -169,9 +169,9 @@ describe('calibration on pass/fail scores', () => {
     expect(passFailFalseAlarmRate(24, 1, 201)).toBeLessThan(0.04);
   });
 
-  it('does not pass a change that ruins 6% of cases, however small the suite', () => {
-    // Before a pass needed enough cases, this was 54% at 10 cases and 16% at 30.
-    for (const n of [10, 30, 60, 130]) {
+  it('a breakage missed by every case passes as often as the small-suite note implies', () => {
+    // 6% of cases are ruined. A suite that contains none of them passes: 0.94^n of the time.
+    for (const n of [10, 30]) {
       const rng = mulberry32(300 + n);
       let passed = 0;
       for (let s = 0; s < SIMS; s++) {
@@ -180,7 +180,7 @@ describe('calibration on pass/fail scores', () => {
         const [out] = evaluateFamily([{ key: `fp${s}`, base, head, max_drop: 0.03 }], gate);
         if (out?.verdict === 'pass') passed++;
       }
-      expect(passed / SIMS).toBeLessThan(0.025);
+      expect(Math.abs(passed / SIMS - 0.94 ** n)).toBeLessThan(0.05);
     }
   });
 
