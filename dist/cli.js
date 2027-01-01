@@ -14347,6 +14347,76 @@ function commonError(suite) {
   return top && inlineSafe(top[0]);
 }
 
+// src/stats/normal.ts
+var A = [
+  -39.69683028665376,
+  220.9460984245205,
+  -275.9285104469687,
+  138.357751867269,
+  -30.66479806614716,
+  2.506628277459239
+];
+var B = [
+  -54.47609879822406,
+  161.5858368580409,
+  -155.6989798598866,
+  66.80131188771972,
+  -13.28068155288572,
+  1
+];
+var C = [
+  -0.007784894002430293,
+  -0.3223964580411365,
+  -2.400758277161838,
+  -2.549732539343734,
+  4.374664141464968,
+  2.938163982698783
+];
+var D = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416, 1];
+function horner(coefficients, x) {
+  return coefficients.reduce((acc, c) => acc * x + c, 0);
+}
+function normInv(p) {
+  if (!(p > 0 && p < 1)) throw new RangeError(`normInv needs 0 < p < 1, got ${p}`);
+  const low = 0.02425;
+  if (p < low) {
+    const q2 = Math.sqrt(-2 * Math.log(p));
+    return horner(C, q2) / horner(D, q2);
+  }
+  if (p > 1 - low) {
+    const q2 = Math.sqrt(-2 * Math.log(1 - p));
+    return -horner(C, q2) / horner(D, q2);
+  }
+  const q = p - 0.5;
+  const r = q * q;
+  return horner(A, r) * q / horner(B, r);
+}
+function tInv(p, df) {
+  if (!(p > 0 && p < 1)) throw new RangeError(`tInv needs 0 < p < 1, got ${p}`);
+  if (!(df >= 1)) throw new RangeError(`tInv needs df >= 1, got ${df}`);
+  if (p < 0.5) return -tInv(1 - p, df);
+  const tail = 2 * (1 - p);
+  if (df === 1) return 1 / Math.tan(tail * Math.PI / 2);
+  if (df === 2) return Math.sqrt(2 / (tail * (2 - tail)) - 2);
+  const a = 1 / (df - 0.5);
+  const b = 48 / (a * a);
+  let c = (20700 * a / b - 98) * a - 16;
+  c = c * a + 96.36;
+  const d = ((94.5 / (b + c) - 3) / b + 1) * Math.sqrt(a * Math.PI / 2) * df;
+  let y = (d * tail) ** (2 / df);
+  if (y > 0.05 + a) {
+    const x = normInv(tail / 2);
+    y = x * x;
+    if (df < 5) c += 0.3 * (df - 4.5) * (x + 0.6);
+    c += (((0.05 * d * x - 5) * x - 7) * x - 2) * x + b;
+    y = (((((0.4 * y + 6.3) * y + 36) * y + 94.5) / c - y - 3) / b + 1) * x;
+    y = Math.expm1(a * y * y);
+  } else {
+    y = ((1 / (((df + 6) / (df * y) - 0.089 * d - 0.822) * (df + 2) * 3) + 0.5 / (df + 4)) * y - 1) * ((df + 1) / (df + 2)) + 1 / y;
+  }
+  return Math.sqrt(df * y);
+}
+
 // src/stats/rng.ts
 function seedFrom(text) {
   let hash = 2166136261;
@@ -14401,7 +14471,8 @@ function pairedBootstrap(deltas, options) {
   if (n === 0) {
     return { n, mean: Number.NaN, sd: 0, lo: Number.NaN, hi: Number.NaN, pDrop: 1 };
   }
-  const expansion = n > 1 ? Math.sqrt(n / (n - 1)) : 1;
+  const upper = 1 - (1 - options.confidence) / 2;
+  const expansion = n > 1 ? Math.sqrt(n / (n - 1)) * (tInv(upper, n - 1) / normInv(upper)) : 1;
   const rng = mulberry32(seedFrom(options.seed));
   const resampled = new Float64Array(options.resamples);
   for (let b = 0; b < options.resamples; b++) {
@@ -14421,6 +14492,31 @@ function pairedBootstrap(deltas, options) {
     hi: quantileSorted(resampled, 1 - alpha / 2),
     pDrop: (atOrAboveZero + 1) / (options.resamples + 1)
   };
+}
+
+// src/stats/power.ts
+function minDetectableEffect(deltaSd, n, confidence = 0.95, power = 0.8) {
+  if (n < 1) return Number.POSITIVE_INFINITY;
+  const df = Math.max(1, n - 1);
+  return (tInv(1 - (1 - confidence) / 2, df) + tInv(power, df)) * deltaSd / Math.sqrt(n);
+}
+function casesNeeded(deltaSd, effect, confidence = 0.95, power = 0.8) {
+  if (effect <= 0) return Number.POSITIVE_INFINITY;
+  if (deltaSd === 0) return 0;
+  const z = normInv(1 - (1 - confidence) / 2) + normInv(power);
+  let n = Math.max(1, Math.ceil((z * deltaSd / effect) ** 2));
+  if (n > 1e5) return n;
+  while (minDetectableEffect(deltaSd, n, confidence, power) > effect) n++;
+  return n;
+}
+function unseenDrop(n, confidence = 0.95) {
+  if (n < 1) return 1;
+  return 1 - ((1 - confidence) / 2) ** (1 / n);
+}
+function casesToSee(drop, confidence = 0.95) {
+  if (drop <= 0) return Number.POSITIVE_INFINITY;
+  if (drop >= 1) return 1;
+  return Math.ceil(Math.log((1 - confidence) / 2) / Math.log1p(-drop));
 }
 
 // src/types.ts
@@ -14459,73 +14555,29 @@ function holmAdjust(pValues) {
   return adjusted;
 }
 
-// src/stats/normal.ts
-var A = [
-  -39.69683028665376,
-  220.9460984245205,
-  -275.9285104469687,
-  138.357751867269,
-  -30.66479806614716,
-  2.506628277459239
-];
-var B = [
-  -54.47609879822406,
-  161.5858368580409,
-  -155.6989798598866,
-  66.80131188771972,
-  -13.28068155288572,
-  1
-];
-var C = [
-  -0.007784894002430293,
-  -0.3223964580411365,
-  -2.400758277161838,
-  -2.549732539343734,
-  4.374664141464968,
-  2.938163982698783
-];
-var D = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416, 1];
-function horner(coefficients, x) {
-  return coefficients.reduce((acc, c) => acc * x + c, 0);
-}
-function normInv(p) {
-  if (!(p > 0 && p < 1)) throw new RangeError(`normInv needs 0 < p < 1, got ${p}`);
-  const low = 0.02425;
-  if (p < low) {
-    const q2 = Math.sqrt(-2 * Math.log(p));
-    return horner(C, q2) / horner(D, q2);
-  }
-  if (p > 1 - low) {
-    const q2 = Math.sqrt(-2 * Math.log(1 - p));
-    return -horner(C, q2) / horner(D, q2);
-  }
-  const q = p - 0.5;
-  const r = q * q;
-  return horner(A, r) * q / horner(B, r);
-}
-
-// src/stats/power.ts
-function minDetectableEffect(deltaSd, n, confidence = 0.95, power = 0.8) {
-  if (n < 1) return Number.POSITIVE_INFINITY;
-  const zAlpha = normInv(1 - (1 - confidence) / 2);
-  const zPower = normInv(power);
-  return (zAlpha + zPower) * deltaSd / Math.sqrt(n);
-}
-function casesNeeded(deltaSd, effect, confidence = 0.95, power = 0.8) {
-  if (effect <= 0) return Number.POSITIVE_INFINITY;
-  const zAlpha = normInv(1 - (1 - confidence) / 2);
-  const zPower = normInv(power);
-  return Math.ceil(((zAlpha + zPower) * deltaSd / effect) ** 2);
-}
-
 // src/compare/verdict.ts
 function decideVerdict(stat, adjP, maxDrop, gate) {
   if (stat.n < gate.min_cases) return "inconclusive";
   const alphaOneSided = (1 - gate.confidence) / 2;
   if (adjP < alphaOneSided && stat.mean <= -maxDrop) return "regression";
   if (stat.lo > 0) return "improved";
-  if (stat.lo >= -maxDrop) return "pass";
+  if (stat.lo >= -maxDrop && !couldHideDrop(stat, maxDrop, gate)) return "pass";
   return "inconclusive";
+}
+function couldHideDrop(stat, maxDrop, gate) {
+  return Math.min(0, stat.mean) - unseenDrop(stat.n, gate.confidence) < -maxDrop;
+}
+var MAX_CASES_ADVICE = 1e5;
+function casesForVerdict(stat, maxDrop, gate) {
+  if (maxDrop <= 0) return null;
+  const detect = casesNeeded(stat.sd, maxDrop, gate.confidence);
+  const room = maxDrop + Math.min(0, stat.mean);
+  const needed = room > 0 ? Math.max(
+    detect,
+    casesNeeded(stat.sd, room, gate.confidence, 0.5),
+    casesToSee(room, gate.confidence)
+  ) : detect;
+  return needed > MAX_CASES_ADVICE ? null : needed;
 }
 function evaluateFamily(inputs, gate) {
   const stats = inputs.map((input) => {
@@ -14543,13 +14595,16 @@ function evaluateFamily(inputs, gate) {
   return inputs.map((input, i) => {
     const stat = stats[i];
     const adjP = adjustedByIndex.get(i) ?? 1;
+    const verdict = decideVerdict(stat, adjP, input.max_drop, gate);
+    const needed = casesForVerdict(stat, input.max_drop, gate);
+    const tooLow = verdict === "inconclusive" && needed !== null && needed <= stat.n;
     return {
       key: input.key,
       stat,
       adj_p: adjP,
       mde: minDetectableEffect(stat.sd, stat.n, gate.confidence),
-      cases_needed: input.max_drop > 0 ? casesNeeded(stat.sd, input.max_drop, gate.confidence) : null,
-      verdict: decideVerdict(stat, adjP, input.max_drop, gate)
+      cases_needed: tooLow ? null : needed,
+      verdict
     };
   });
 }
@@ -14817,6 +14872,11 @@ function compare(base, head, overrides = {}) {
       item.row.note = `looks like a regression, but ${item.drift}`;
     } else if (out.stat.n < gate.min_cases) {
       item.row.note = `only ${out.stat.n} paired cases; at least ${gate.min_cases} are needed for a verdict`;
+    } else if (out.verdict === "inconclusive" && out.stat.lo >= -item.row.max_drop) {
+      const share = Math.ceil(unseenDrop(out.stat.n, gate.confidence) * 100);
+      const needed = out.cases_needed === null ? "" : `. About ${out.cases_needed} cases would settle it`;
+      const unseen = `${out.stat.n} cases can miss a problem that ruins up to ${share}% of cases`;
+      item.row.note = out.stat.mean < 0 ? `the drop seen is within max_drop, but ${unseen}, and together they could exceed it${needed}` : `nothing looks wrong, but ${unseen}${needed}`;
     }
     fillMovers(item);
   });
@@ -15369,7 +15429,7 @@ function didYouMean(input, known) {
 }
 
 // src/version.ts
-var VERSION = "0.1.0";
+var VERSION = "0.2.0";
 var NPX = "npx github:jaig-eye/evalfence";
 
 // src/config/resolve.ts
@@ -17087,6 +17147,7 @@ ${provider}
 
 gate:
   max_drop: 0.03   # fail the build only for a real drop of at least this much
+                   # a clean pass at 0.03 needs about 122 cases; fewer get a warning instead
 
 suites:
   - name: capitals

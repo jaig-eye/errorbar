@@ -88,10 +88,15 @@ describe('calibration', () => {
 
   it('false-alarm rate with no real change stays near the nominal 2.5%', () => {
     // max_drop 0 is the strictest reading: any significant drop at all counts. The nominal level
-    // is alpha / 2 = 0.025 (one-sided). Measured at 8,000 runs: 3.3% at 20 cases, 2.7% at 60, 2.5% at 120.
+    // is alpha / 2 = 0.025 (one-sided). Measured at 20,000 runs: 2.5% at 20 cases, 2.6% at 60 and 120.
     const rate = regressionRate(quiet, 0, 101);
     expect(rate).toBeGreaterThan(0.01);
     expect(rate).toBeLessThan(0.04);
+  });
+
+  it('false-alarm rate holds at the smallest suite that can get a verdict (10 cases)', () => {
+    // Without the t widening in pairedBootstrap this is about 4%.
+    expect(regressionRate({ ...quiet, n: gate.min_cases }, 0, 107)).toBeLessThan(0.033);
   });
 
   it('max_drop never makes the gate stricter than the significance test alone', () => {
@@ -109,6 +114,13 @@ describe('calibration', () => {
     const power = regressionRate({ ...quiet, effect: -mde }, 0, 103);
     expect(power).toBeGreaterThan(0.72);
     expect(power).toBeLessThan(0.9);
+  });
+
+  it('keeps that promise at 10 cases too', () => {
+    // With normal instead of t quantiles in the power formula this is about 71%.
+    const n = gate.min_cases;
+    const mde = minDetectableEffect(quiet.noiseSd * Math.sqrt(2 / quiet.trials), n);
+    expect(regressionRate({ ...quiet, n, effect: -mde }, 0, 108)).toBeGreaterThan(0.76);
   });
 
   it('catches a large drop essentially every time', () => {
@@ -153,12 +165,27 @@ describe('calibration on pass/fail scores', () => {
   }
 
   it('does not over-fire when only a few cases can flip (24 cases, 1 trial)', () => {
-    // Measured at 6,000 runs: 0.7%. Few flipped cases make the test conservative, never liberal.
+    // Measured at 20,000 runs: 0.9%. Few flipped cases make false alarms rarer here.
     expect(passFailFalseAlarmRate(24, 1, 201)).toBeLessThan(0.04);
   });
 
+  it('does not pass a change that ruins 6% of cases, however small the suite', () => {
+    // Before a pass needed enough cases, this was 54% at 10 cases and 16% at 30.
+    for (const n of [10, 30, 60, 130]) {
+      const rng = mulberry32(300 + n);
+      let passed = 0;
+      for (let s = 0; s < SIMS; s++) {
+        const base = new Array<number>(n).fill(1);
+        const head = base.map(() => (rng() < 0.06 ? 0 : 1));
+        const [out] = evaluateFamily([{ key: `fp${s}`, base, head, max_drop: 0.03 }], gate);
+        if (out?.verdict === 'pass') passed++;
+      }
+      expect(passed / SIMS).toBeLessThan(0.025);
+    }
+  });
+
   it('stays at the nominal level with 60 cases and 3 trials', () => {
-    // Measured at 6,000 runs: 2.2%.
+    // Measured at 20,000 runs: 2.6%.
     expect(passFailFalseAlarmRate(60, 3, 202)).toBeLessThan(0.04);
   });
 });

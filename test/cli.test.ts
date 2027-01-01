@@ -49,7 +49,7 @@ describe('evalfence init -> run -> compare', () => {
     expect(first.out).toContain('capitals: 12 cases × 3 trials');
     expect(first.out).toMatch(/names_the_capital\s+0\.\d{3}/);
 
-    // The same run again, compared with the first, is a pass with nothing changed.
+    // The same run again, compared with the first, shows nothing wrong, but 12 cases are too few to pass.
     const again = await cli(
       'run',
       '--config',
@@ -61,8 +61,8 @@ describe('evalfence init -> run -> compare', () => {
       '--quiet',
     );
     expect(again.code).toBe(0);
-    expect(again.out).toContain('✅');
-    expect(again.out).toContain('no change');
+    expect(again.out).toContain('⚠️');
+    expect(again.out).toContain('nothing looks wrong, but 12 cases can miss a problem');
 
     // Damage the head results by hand: every answer wrong.
     const broken = JSON.parse(readFileSync(head, 'utf8')) as ResultsFile;

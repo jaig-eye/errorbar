@@ -26,10 +26,50 @@ describe('evaluateFamily', () => {
   });
 
   it('passes when nothing changed, with zero-width interval', () => {
-    const base = around(40, 0.7, 0.3, 2);
+    const base = around(130, 0.7, 0.3, 2);
     const [out] = evaluateFamily([input('m', base, [...base])], gate);
     expect(out?.verdict).toBe('pass');
     expect(out?.stat).toMatchObject({ mean: 0, lo: 0, hi: 0 });
+  });
+
+  it('passes an unchanged suite from exactly the number of cases it asks for', () => {
+    const verdictAt = (n: number, maxDrop: number) => {
+      const same = new Array<number>(n).fill(1);
+      return evaluateFamily([input('m', same, same, maxDrop)], gate)[0];
+    };
+    for (const maxDrop of [0.03, 0.05, 0.1]) {
+      const needed = verdictAt(20, maxDrop)?.cases_needed ?? 0;
+      expect(verdictAt(needed - 1, maxDrop)?.verdict).toBe('inconclusive');
+      expect(verdictAt(needed, maxDrop)?.verdict).toBe('pass');
+    }
+    expect(verdictAt(20, 0.03)?.cases_needed).toBe(122);
+  });
+
+  it('does not let a visible gain pay for a breakage the suite could have missed', () => {
+    const gains = (n: number, k: number) => Array.from({ length: n }, (_, i) => (i < k ? 1 : 0));
+    for (const [n, k] of [
+      [100, 1],
+      [20, 3],
+    ] as const) {
+      const [out] = evaluateFamily([input('m', gains(n, 0), gains(n, k))], gate);
+      expect(out?.stat.lo).toBeGreaterThanOrEqual(-0.03);
+      expect(out?.verdict).toBe('inconclusive');
+    }
+  });
+
+  it('never asks for fewer cases than the suite already has', () => {
+    // Mean -0.02, sd 0.2: too close to max_drop for 500 cases to call.
+    const head = Array.from({ length: 500 }, (_, i) => -0.02 + (i % 2 ? 0.2 : -0.2));
+    const [out] = evaluateFamily([input('m', new Array<number>(500).fill(0), head)], gate);
+    expect(out?.verdict).toBe('inconclusive');
+    expect(out?.cases_needed).toBeGreaterThan(1400);
+    expect(out?.cases_needed).toBeLessThan(1700);
+
+    // Lopsided: 5 of 320 cases ruined. The estimate comes out below 320, so none is given.
+    const ruined = Array.from({ length: 320 }, (_, i) => (i < 5 ? 0 : 1));
+    const [few] = evaluateFamily([input('m', new Array<number>(320).fill(1), ruined)], gate);
+    expect(few?.verdict).toBe('inconclusive');
+    expect(few?.cases_needed).toBeNull();
   });
 
   it('reports a clear gain as improved', () => {

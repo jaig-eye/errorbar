@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { compare } from '../src/compare/compare';
 import { flatCases, makeResults, makeSuite, must } from './helpers';
 
-/** 40 cases whose base score varies a little from case to case. */
-const N = 40;
+/** Cases whose base score varies a little from one to the next. Enough of them to be allowed to pass. */
+const N = 140;
 const baseScore = (i: number) => 0.7 + ((i * 7) % 10) / 50; // 0.70 .. 0.88
 const three = (v: number) => [v, v, v];
 
@@ -37,6 +37,24 @@ describe('compare', () => {
     const result = compare(base, head);
     expect(result.overall).toBe('pass');
     expect(row(result)).toMatchObject({ verdict: 'pass', delta: 0, lo: 0, hi: 0, n: N });
+  });
+
+  it('refuses to pass a small suite that looks unchanged, and says what would be enough', () => {
+    const suite = makeSuite({ cases: flatCases(30, 'm', () => three(1)) });
+    const result = compare(makeResults([suite]), makeResults([suite]));
+    expect(result.overall).toBe('warn');
+    expect(row(result)).toMatchObject({ verdict: 'inconclusive', lo: 0, hi: 0 });
+    expect(row(result).note).toBe(
+      'nothing looks wrong, but 30 cases can miss a problem that ruins up to 12% of cases. About 122 cases would settle it',
+    );
+  });
+
+  it('does not say nothing looks wrong when a case got worse', () => {
+    const base = makeSuite({ cases: flatCases(130, 'm', () => three(1)) });
+    const head = makeSuite({ cases: flatCases(130, 'm', (i) => three(i === 4 ? 0 : 1)) });
+    const result = compare(makeResults([base]), makeResults([head]));
+    expect(row(result).verdict).toBe('inconclusive');
+    expect(row(result).note).toMatch(/^the drop seen is within max_drop, but 130 cases can miss/);
   });
 
   it('reports a clear gain', () => {
@@ -98,12 +116,12 @@ describe('compare', () => {
       const base = makeSuite({ cases: flatCases(N, 'm', (i) => three(baseScore(i))) });
       const headCases = flatCases(N, 'm', (i) => three(baseScore(i)));
       headCases[0] = { ...headCases[0], id: 'c1', rev: '2', scores: { m: three(0) } }; // edited
-      headCases.pop(); // c40 removed
+      headCases.pop(); // the last one removed
       headCases.push({ id: 'new1', scores: { m: three(0.5) } }); // added
       const result = compare(makeResults([base]), makeResults([makeSuite({ cases: headCases })]));
       const suite = result.suites[0];
       expect(suite?.edited).toEqual(['c1']);
-      expect(suite?.removed).toEqual(['c40']);
+      expect(suite?.removed).toEqual([`c${N}`]);
       expect(suite?.added).toEqual(['new1']);
       expect(suite?.paired_cases).toBe(N - 2);
       // The edited case scored 0 but must not count as a regression.
@@ -252,7 +270,7 @@ describe('compare', () => {
       const base = makeSuite({ cases: flatCases(N, 'm', (i) => three(baseScore(i))) });
       const head = makeSuite({
         cases: flatCases(N, 'm', (i) => three(baseScore(i) - 0.3)),
-        errored: 30,
+        errored: 120,
       });
       const result = compare(makeResults([base]), makeResults([head]));
       expect(result.overall).toBe('error');
